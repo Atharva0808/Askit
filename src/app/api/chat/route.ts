@@ -214,7 +214,7 @@ GUIDELINES:
 
   // Model Selection Priority:
   // For Vision (hasImage): Prefer OpenAI gpt-4o-mini -> fallback to Google gemini-2.0-flash
-  // For Text & Tools: Prefer Groq Llama 3.3 70B -> fallback to Google gemini-2.0-flash -> fallback to OpenAI gpt-4o-mini
+  // For Text & Tools: Prefer Groq GPT-OSS 120B -> fallback to Google gemini-2.0-flash -> fallback to OpenAI gpt-4o-mini
   const activeModel = hasImage
     ? (userOpenAIKey
         ? (openaiProvider("gpt-4o-mini") as any)
@@ -222,7 +222,7 @@ GUIDELINES:
           ? (googleProvider("gemini-2.0-flash") as any)
           : (openaiProvider("gpt-4o-mini") as any))
     : (userGroqKey
-        ? (groqProvider("llama-3.3-70b-versatile") as any)
+        ? (groqProvider(process.env.GROQ_MODEL || "openai/gpt-oss-120b") as any)
         : userGoogleKey
           ? (googleProvider("gemini-2.0-flash") as any)
           : (openaiProvider("gpt-4o-mini") as any));

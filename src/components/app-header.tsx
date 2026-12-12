@@ -48,7 +48,7 @@ export function AppHeader({ user }: { user: User }) {
           </span>
           <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-zinc-400 shrink-0">
             <span className="w-1.5 h-1.5 rounded-full bg-zinc-400 shrink-0" />
-            Llama 3.3
+            GPT-OSS 120B
           </span>
         </div>
         <div className="flex items-center gap-1 shrink-0">
