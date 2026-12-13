@@ -93,11 +93,11 @@ export default function ObservabilityPage() {
     <div className="max-w-[1200px] mx-auto px-6 lg:px-8 py-8 space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-baseline gap-3">
-          <h1 className="text-[30px] font-normal tracking-[-0.02em] text-ink leading-none">
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="text-[24px] font-medium tracking-[-0.02em] text-ink">
             Activity
           </h1>
-          <span className="tabular text-[24px] font-normal text-ink-muted leading-none">
+          <span className="tabular text-[15px] text-ink-muted">
             {k?.total_requests ?? 0}
           </span>
         </div>

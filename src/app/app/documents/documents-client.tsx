@@ -225,12 +225,12 @@ export function DocumentsClient() {
     <div className="max-w-[1200px] mx-auto px-6 lg:px-8 py-8 space-y-6">
       {/* Page Title Bar (Ember / Unslop hierarchy: Title + quiet count on left, actions on right) */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-baseline gap-3">
-          <h1 className="text-[30px] font-normal tracking-[-0.02em] text-ink leading-none">
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="text-[24px] font-medium tracking-[-0.02em] text-ink">
             Documents
           </h1>
-          <span className="tabular text-[24px] font-normal text-ink-muted leading-none">
-            {String(documents.length).padStart(2, "0")}
+          <span className="tabular text-[15px] text-ink-muted">
+            {documents.length}
           </span>
         </div>
 
@@ -304,40 +304,18 @@ export function DocumentsClient() {
           className="hidden"
         />
 
-        <div className="space-y-1.5 max-w-lg">
-          <div className="text-[15px] font-medium text-ink">
-            {uploading ? "Reading and indexing pages..." : "Drop PDF, Word, Markdown, CSV or text files"}
+        <div className="space-y-1">
+          <div className="text-[14.5px] font-medium text-ink">
+            {uploading ? "Indexing pages..." : "Drop PDF, Word, Markdown, CSV or text files"}
           </div>
           <p className="text-[13px] text-ink-secondary">
-            Scanned pages are transcribed with OCR, split by document structure, and deduplicated automatically
+            {totalPages} pages · {totalPassages} passages indexed
           </p>
-          <div className="pt-2 flex items-center gap-4 tabular text-[12px] text-ink-muted">
-            <span>{totalPages} pages indexed</span>
-            <span>{totalPassages} searchable passages</span>
-          </div>
         </div>
 
-        {/* Studio-lit Physical Folio Stack Object */}
-        <div className="hidden sm:block relative w-36 h-24 shrink-0 select-none" aria-hidden="true">
-          <div
-            className="absolute right-4 top-2 w-24 h-20 rounded-[10px] bg-[#252529] border border-white/[0.12] shadow-lg"
-            style={{ transform: "rotate(-10deg)" }}
-          />
-          <div
-            className="absolute right-2 top-1.5 w-24 h-20 rounded-[10px] bg-[#ebe6dc] border border-white/50 shadow-[0_14px_28px_rgba(0,0,0,0.5)] p-3 flex flex-col justify-between"
-            style={{ transform: "rotate(6deg)" }}
-          >
-            <div className="space-y-1.5">
-              <div className="h-[2px] w-10 rounded-full bg-[#19191b]/35" />
-              <div className="h-[2px] w-14 rounded-full bg-[#19191b]/20" />
-              <div className="h-[2px] w-12 rounded-full bg-[#ec4899]/80" />
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-[9px] text-[#19191b]/60">PDF · OCR</span>
-              <span className="w-2 h-2 rounded-full bg-[#ec4899]" />
-            </div>
-          </div>
-        </div>
+        <span className="hidden sm:inline-flex h-9 px-3.5 rounded-[9px] bg-raised border border-subtle items-center text-[12.5px] text-ink-secondary shrink-0">
+          Choose file
+        </span>
       </div>
 
       {/* Collapsible Settings Panel */}

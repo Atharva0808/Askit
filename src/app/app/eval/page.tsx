@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { SelectMenu } from "@/components/select-menu";
+import { SegmentedControl, SelectMenu } from "@/components/select-menu";
 
 type EvalMetrics = {
   precision_at_k: number;
@@ -152,36 +152,29 @@ export default function EvaluationPage() {
     <div className="max-w-[1200px] mx-auto px-6 lg:px-8 py-8 space-y-6">
       {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-baseline gap-3">
-          <h1 className="text-[30px] font-normal tracking-[-0.02em] text-ink leading-none">
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="text-[24px] font-medium tracking-[-0.02em] text-ink">
             Quality
           </h1>
-          <span className="tabular text-[24px] font-normal text-ink-muted leading-none">
-            {activeRun ? `${activeRun.sample_count} questions` : "Benchmark"}
-          </span>
+          {activeRun && (
+            <span className="tabular text-[14px] text-ink-muted">
+              {activeRun.sample_count} questions
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2.5">
-          <div className="inline-flex h-9 p-1 rounded-[9px] bg-card border border-subtle">
-            {(
-              [
-                { id: "hybrid", label: "Hybrid" },
-                { id: "dense", label: "Semantic" },
-                { id: "bm25", label: "Keyword" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setRetrievalMode(opt.id)}
-                className={`px-3 rounded-[6px] text-[12.5px] transition-colors ${
-                  retrievalMode === opt.id ? "bg-raised text-ink font-medium" : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            value={retrievalMode}
+            onChange={setRetrievalMode}
+            ariaLabel="Benchmark search mode"
+            size="md"
+            options={[
+              { value: "hybrid", label: "Hybrid" },
+              { value: "dense", label: "Semantic" },
+              { value: "bm25", label: "Keyword" },
+            ]}
+          />
 
           <button type="button" onClick={runBenchmark} disabled={running} className="btn-primary">
             {running ? "Evaluating..." : "Run benchmark"}

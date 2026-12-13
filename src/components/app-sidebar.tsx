@@ -166,7 +166,7 @@ export function AppSidebar({ user, chats }: { user: User; chats: Chat[] }) {
           </button>
         </div>
 
-        {/* Search Input with Keycaps */}
+        {/* Search Input */}
         <div className="px-4 pb-4">
           <div className="relative flex items-center">
             <svg
@@ -184,19 +184,14 @@ export function AppSidebar({ user, chats }: { user: User; chats: Chat[] }) {
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search"
-              className="w-full h-9 pl-8 pr-14 rounded-[9px] bg-card border border-subtle text-[13px] text-ink placeholder-ink-muted focus:outline-none focus:border-strong transition-colors"
+              placeholder="Search threads..."
+              className="w-full h-9 pl-8 pr-3 rounded-[9px] bg-card border border-subtle text-[13px] text-ink placeholder-ink-muted focus:outline-none focus:border-strong transition-colors"
             />
-            <div className="absolute right-2 flex items-center gap-1 pointer-events-none">
-              <span className="keycap">⌘</span>
-              <span className="keycap">K</span>
-            </div>
           </div>
         </div>
 
         {/* Primary Navigation */}
-        <div className="px-3 pt-4 pb-3 border-t border-subtle">
-          <div className="px-2.5 pb-2 tabular text-[12px] text-ink-muted">Navigation</div>
+        <div className="px-3 pt-3 pb-3 border-t border-subtle">
           <nav className="space-y-1" aria-label="Main navigation">
             {NAV_ITEMS.map(({ href, label, Icon }) => {
               const active = pathname === href && (href !== "/app" || !currentChatId);

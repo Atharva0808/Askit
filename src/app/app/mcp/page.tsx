@@ -152,12 +152,12 @@ export default function MCPPage() {
     <div className="max-w-[1200px] mx-auto px-6 lg:px-8 py-8 space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-baseline gap-3">
-          <h1 className="text-[30px] font-normal tracking-[-0.02em] text-ink leading-none">
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="text-[24px] font-medium tracking-[-0.02em] text-ink">
             Connections
           </h1>
-          <span className="tabular text-[24px] font-normal text-ink-muted leading-none">
-            {String(externals.length + 1).padStart(2, "0")}
+          <span className="tabular text-[15px] text-ink-muted">
+            {externals.length + 1}
           </span>
         </div>
 
@@ -272,39 +272,22 @@ export default function MCPPage() {
 
         {/* Right 4 Columns: Tactile Endpoint Card + Resources/Prompts + Connected External Servers */}
         <div className="lg:col-span-4 space-y-6">
-          {/* Tactile Rendered Endpoint Card */}
-          <section className="surface-card p-5 space-y-4">
+          {/* Clean Endpoint Summary Card */}
+          <section className="surface-card p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-[13px] text-ink-secondary">Local endpoint</span>
-              <span className="tabular text-[12px] text-ink-muted">HTTP &amp; stdio</span>
+              <span className="text-[14px] font-medium text-ink">Askit MCP server</span>
+              <span className="tabular text-[12px] text-status-ok">Active</span>
             </div>
 
-            {/* Physical Dark Adapter Card */}
-            <div className="rounded-[12px] p-4 bg-gradient-to-b from-[#26262a] to-[#1a1a1d] border border-white/[0.12] shadow-[0_12px_24px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.1)] space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="w-2.5 h-2.5 rounded-full bg-accent" />
-                <span className="tabular text-[11px] text-ink-muted">MCP v2</span>
-              </div>
-              <div className="tabular text-[13px] text-ink truncate">/api/mcp</div>
-              <div className="flex items-center justify-between tabular text-[11px] text-ink-secondary pt-1 border-t border-white/[0.07]">
-                <span>{tools.length} tools</span>
-                <span>{resources.length} resources</span>
-                <span>{prompts.length} prompts</span>
-              </div>
+            <div className="p-3 rounded-[9px] bg-sidebar border border-subtle flex items-center justify-between tabular text-[12.5px]">
+              <span className="text-ink">/api/mcp</span>
+              <span className="text-ink-muted">HTTP &amp; stdio</span>
             </div>
 
-            <div className="space-y-1.5 pt-1">
-              <div className="text-[12px] text-ink-muted">Resources &amp; templates</div>
-              {resources.slice(0, 3).map((r) => (
-                <div key={r.uri} className="flex items-center justify-between py-1 text-[12.5px]">
-                  <span className="tabular text-ink-secondary truncate">{r.uri}</span>
-                </div>
-              ))}
-              {prompts.map((p) => (
-                <div key={p.name} className="flex items-center justify-between py-1 text-[12.5px]">
-                  <span className="tabular text-ink-muted truncate">prompt/{p.name}</span>
-                </div>
-              ))}
+            <div className="flex items-center justify-between tabular text-[12px] text-ink-secondary pt-1">
+              <span>{tools.length} tools</span>
+              <span>{resources.length} resources</span>
+              <span>{prompts.length} prompts</span>
             </div>
           </section>
 

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AskitMark } from "./brand";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { SegmentedControl, SelectMenu } from "./select-menu";
 
@@ -45,38 +46,6 @@ const SUGGESTED_QUESTIONS = [
   "Compare key numbers and highlight any differences between files",
   "Extract important requirements with their page numbers",
 ];
-
-function TactileFolioObject() {
-  return (
-    <div className="relative w-20 h-20 shrink-0 select-none" aria-hidden="true">
-      {/* Back frosted sheet */}
-      <div
-        className="absolute inset-2 rounded-[10px] border border-white/[0.1] bg-[#222226]"
-        style={{ transform: "rotate(-8deg) translate(-4px, 2px)" }}
-      />
-      {/* Middle graphite sheet */}
-      <div
-        className="absolute inset-2 rounded-[10px] border border-white/[0.14] bg-[#2c2c31]"
-        style={{ transform: "rotate(-2deg)" }}
-      />
-      {/* Front ivory archival folio card */}
-      <div
-        className="absolute inset-2 rounded-[10px] bg-[#ebe6dc] border border-white/40 shadow-[0_10px_24px_rgba(0,0,0,0.45)] p-2.5 flex flex-col justify-between"
-        style={{ transform: "rotate(5deg) translate(3px, -1px)" }}
-      >
-        <div className="space-y-1.5">
-          <div className="h-[2px] w-7 rounded-full bg-[#19191b]/30" />
-          <div className="h-[2px] w-10 rounded-full bg-[#19191b]/20" />
-          <div className="h-[2px] w-8 rounded-full bg-[#ec4899]/70" />
-          <div className="h-[2px] w-9 rounded-full bg-[#19191b]/20" />
-        </div>
-        <div className="self-end px-1.5 py-0.5 rounded-[4px] bg-[#19191b] text-[#ededed] font-mono text-[9px] leading-none">
-          p.14
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export function Chat({ initialChatId }: { initialChatId: string | null }) {
   const router = useRouter();
@@ -368,17 +337,15 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
               <div className="h-20 w-full bg-card rounded-[14px] animate-pulse" />
             </div>
           ) : messages.length === 0 ? (
-            <div className="flex-1 flex flex-col justify-center py-8 space-y-8">
-              <div className="flex items-center gap-5">
-                <TactileFolioObject />
-                <div className="space-y-1.5">
-                  <h1 className="text-[28px] font-normal tracking-[-0.02em] text-ink leading-tight">
-                    Ask your documents
-                  </h1>
-                  <p className="text-[14px] text-ink-secondary max-w-md">
-                    Every answer cites the exact document and page it came from
-                  </p>
-                </div>
+            <div className="flex-1 flex flex-col justify-center py-8 space-y-7">
+              <div className="space-y-2">
+                <AskitMark className="w-6 h-6" />
+                <h1 className="text-[26px] font-medium tracking-[-0.02em] text-ink">
+                  Ask your documents
+                </h1>
+                <p className="text-[14px] text-ink-secondary">
+                  Every answer cites the exact file and page it came from.
+                </p>
               </div>
 
               <div className="surface-card divide-y divide-subtle overflow-hidden">
