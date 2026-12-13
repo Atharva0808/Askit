@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MarkdownRenderer } from "./markdown-renderer";
+import { SegmentedControl, SelectMenu } from "./select-menu";
 
 type Citation = {
   citation_id: number;
@@ -479,7 +480,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
             e.preventDefault();
             void submitQuery();
           }}
-          className="max-w-2xl mx-auto rounded-[14px] bg-card border border-strong shadow-[0_8px_28px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.05)] overflow-hidden"
+          className="max-w-2xl mx-auto rounded-[14px] bg-card border border-strong shadow-[0_8px_28px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.05)]"
         >
           <textarea
             rows={2}
@@ -492,49 +493,57 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
               }
             }}
             placeholder={uploading ? "Indexing file..." : "Ask a question about your files..."}
-            className="w-full bg-transparent px-4 pt-3.5 pb-2 text-[14px] text-ink placeholder-ink-muted outline-none resize-none"
+            className="w-full bg-transparent px-4 pt-3.5 pb-2 text-[14px] text-ink placeholder-ink-muted outline-none resize-none rounded-t-[14px]"
           />
 
           <div className="px-3 pb-2.5 pt-1 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
                 disabled={uploading || isStreaming}
                 className="h-7 px-2.5 rounded-[7px] bg-raised border border-subtle text-[12px] text-ink-secondary hover:text-ink inline-flex items-center gap-1.5 transition-colors"
               >
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
                 </svg>
                 <span>{uploading ? "Uploading" : "Attach"}</span>
               </button>
 
-              <select
+              <SelectMenu
                 value={selectedCollection}
-                onChange={(e) => setSelectedCollection(e.target.value)}
-                aria-label="Collection scope"
-                className="h-7 px-2 rounded-[7px] bg-transparent hover:bg-raised border border-transparent hover:border-subtle text-[12px] text-ink-muted hover:text-ink outline-none transition-colors"
-              >
-                <option value="all" className="bg-sidebar">
-                  All files ({totalDocs})
-                </option>
-                {collections.map((c) => (
-                  <option key={c.name} value={c.name} className="bg-sidebar">
-                    {c.name} ({c.document_count})
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedCollection}
+                ariaLabel="Collection scope"
+                variant="pill"
+                placement="top-start"
+                menuWidth={228}
+                options={[
+                  {
+                    value: "all",
+                    label: "All files",
+                    meta: `${totalDocs}`,
+                    description: "Search across every indexed document",
+                  },
+                  ...collections.map((c) => ({
+                    value: c.name,
+                    label: c.name,
+                    meta: `${c.document_count}`,
+                  })),
+                ]}
+              />
 
-              <select
+              <SegmentedControl
                 value={retrievalMode}
-                onChange={(e) => setRetrievalMode(e.target.value as "hybrid" | "dense" | "bm25")}
-                aria-label="Search mode"
-                className="hidden sm:block h-7 px-2 rounded-[7px] bg-transparent hover:bg-raised border border-transparent hover:border-subtle text-[12px] text-ink-muted hover:text-ink outline-none transition-colors"
-              >
-                <option value="hybrid" className="bg-sidebar">Hybrid search</option>
-                <option value="dense" className="bg-sidebar">Semantic</option>
-                <option value="bm25" className="bg-sidebar">Keyword</option>
-              </select>
+                onChange={setRetrievalMode}
+                ariaLabel="Search mode"
+                size="sm"
+                className="hidden sm:inline-flex"
+                options={[
+                  { value: "hybrid", label: "Hybrid" },
+                  { value: "dense", label: "Semantic" },
+                  { value: "bm25", label: "Keyword" },
+                ]}
+              />
             </div>
 
             {isStreaming ? (

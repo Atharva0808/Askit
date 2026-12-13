@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { SelectMenu } from "@/components/select-menu";
 
 type DocumentRecord = {
   id: string;
@@ -25,11 +26,32 @@ type ChunkRecord = {
 };
 
 const CHUNK_STRATEGIES = [
-  { id: "structure_aware", label: "Structure-aware" },
-  { id: "parent_child", label: "Parent-child" },
-  { id: "semantic", label: "Semantic" },
-  { id: "metadata_aware", label: "Contextual metadata" },
-  { id: "recursive", label: "Standard" },
+  { id: "structure_aware", label: "Structure-aware", desc: "Preserves headings, tables and page breaks" },
+  { id: "parent_child", label: "Parent-child", desc: "Matches precise lines, retrieves full sections" },
+  { id: "semantic", label: "Semantic", desc: "Splits on natural topic shifts" },
+  { id: "metadata_aware", label: "Contextual metadata", desc: "Embeds document title and section path" },
+  { id: "recursive", label: "Standard", desc: "Balanced character-window passages" },
+];
+
+const ACCESS_OPTIONS = [
+  {
+    value: "mcp_exposed",
+    label: "Shared with MCP",
+    description: "Readable in Askit and connected MCP clients",
+    dotColor: "ok" as const,
+  },
+  {
+    value: "workspace",
+    label: "App only",
+    description: "Searchable in threads, hidden from external MCP",
+    dotColor: "accent" as const,
+  },
+  {
+    value: "private",
+    label: "Private",
+    description: "Restricted to direct owner queries",
+    dotColor: "muted" as const,
+  },
 ];
 
 export function DocumentsClient() {
@@ -323,17 +345,18 @@ export function DocumentsClient() {
         <section className="surface-card p-5 grid grid-cols-1 sm:grid-cols-4 gap-4 enter-rise">
           <div>
             <label className="block text-[12px] text-ink-muted mb-1.5">Splitting method</label>
-            <select
+            <SelectMenu
               value={chunkStrategy}
-              onChange={(e) => setChunkStrategy(e.target.value)}
-              className="field-input"
-            >
-              {CHUNK_STRATEGIES.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
+              onChange={setChunkStrategy}
+              ariaLabel="Splitting method"
+              variant="field"
+              menuWidth={280}
+              options={CHUNK_STRATEGIES.map((s) => ({
+                value: s.id,
+                label: s.label,
+                description: s.desc,
+              }))}
+            />
           </div>
           <div>
             <label className="block text-[12px] text-ink-muted mb-1.5">Collection</label>
@@ -362,15 +385,15 @@ export function DocumentsClient() {
           </div>
           <div>
             <label className="block text-[12px] text-ink-muted mb-1.5">Default access</label>
-            <select
+            <SelectMenu
               value={accessLevel}
-              onChange={(e) => setAccessLevel(e.target.value)}
-              className="field-input"
-            >
-              <option value="mcp_exposed">Shared with MCP</option>
-              <option value="workspace">App only</option>
-              <option value="private">Private</option>
-            </select>
+              onChange={setAccessLevel}
+              ariaLabel="Default access"
+              variant="field"
+              placement="bottom-end"
+              menuWidth={260}
+              options={ACCESS_OPTIONS}
+            />
           </div>
           <label className="sm:col-span-4 inline-flex items-center gap-2 text-[13px] text-ink-secondary cursor-pointer">
             <input
@@ -413,7 +436,7 @@ export function DocumentsClient() {
       )}
 
       {/* Clean Document Table */}
-      <section className="surface-card overflow-hidden">
+      <section className="surface-card overflow-visible">
         {loading ? (
           <div className="p-6 space-y-3">
             <div className="h-10 bg-raised rounded-[8px] animate-pulse" />
@@ -463,16 +486,14 @@ export function DocumentsClient() {
                       </button>
                     </td>
                     <td className="py-3.5 px-4">
-                      <select
+                      <SelectMenu
                         value={doc.access_level}
-                        onChange={(e) => handleAccessChange(doc.id, e.target.value)}
-                        aria-label={`Access for ${doc.name}`}
-                        className="h-7 px-2 rounded-[7px] bg-sidebar border border-subtle text-[12px] text-ink-secondary outline-none"
-                      >
-                        <option value="mcp_exposed">Shared with MCP</option>
-                        <option value="workspace">App only</option>
-                        <option value="private">Private</option>
-                      </select>
+                        onChange={(next) => handleAccessChange(doc.id, next)}
+                        ariaLabel={`Access for ${doc.name}`}
+                        variant="pill"
+                        menuWidth={248}
+                        options={ACCESS_OPTIONS}
+                      />
                     </td>
                     <td className="py-3.5 px-4">
                       <span className="inline-flex items-center gap-1.5 text-[12.5px] text-ink-secondary">

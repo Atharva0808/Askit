@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { SelectMenu } from "@/components/select-menu";
 
 type EvalMetrics = {
   precision_at_k: number;
@@ -250,21 +251,23 @@ export default function EvaluationPage() {
               </div>
             </div>
             {runs.length > 1 && (
-              <select
+              <SelectMenu
                 value={activeRun?.id || ""}
-                onChange={(e) => {
-                  const found = runs.find((r) => r.id === e.target.value);
+                onChange={(nextId) => {
+                  const found = runs.find((r) => r.id === nextId);
                   if (found) setActiveRun(found);
                 }}
-                aria-label="Select benchmark run"
-                className="h-8 px-2.5 rounded-[8px] bg-sidebar border border-subtle text-[12px] text-ink-secondary outline-none"
-              >
-                {runs.map((r, idx) => (
-                  <option key={r.id} value={r.id}>
-                    Run #{runs.length - idx} · {r.retrieval_mode}
-                  </option>
-                ))}
-              </select>
+                ariaLabel="Select benchmark run"
+                variant="pill"
+                placement="bottom-end"
+                menuWidth={220}
+                options={runs.map((r, idx) => ({
+                  value: r.id,
+                  label: `Run #${runs.length - idx}`,
+                  meta: r.retrieval_mode,
+                  description: `${r.sample_count} evaluated questions`,
+                }))}
+              />
             )}
           </div>
 
