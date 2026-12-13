@@ -245,18 +245,16 @@ export default function MCPHubPage() {
               setMode("server");
               setSelectedConnId("builtin");
             }}
-            className={`px-3.5 py-1.5 rounded text-xs font-medium transition-colors ${
-              mode === "server" ? "bg-surface text-ink border border-strong" : "text-ink-secondary hover:text-ink"
-            }`}
+            className={`px-3.5 py-1.5 rounded text-xs font-medium transition-colors ${mode === "server" ? "bg-surface text-ink border border-strong" : "text-ink-secondary hover:text-ink"
+              }`}
           >
             Askit custom RAG MCP server
           </button>
           <button
             type="button"
             onClick={() => setMode("client")}
-            className={`px-3.5 py-1.5 rounded text-xs font-medium transition-colors ${
-              mode === "client" ? "bg-surface text-ink border border-strong" : "text-ink-secondary hover:text-ink"
-            }`}
+            className={`px-3.5 py-1.5 rounded text-xs font-medium transition-colors ${mode === "client" ? "bg-surface text-ink border border-strong" : "text-ink-secondary hover:text-ink"
+              }`}
           >
             External MCP client ({catalog?.external_connections.length ?? 0})
           </button>
@@ -321,11 +319,10 @@ export default function MCPHubPage() {
                     key={t.id}
                     type="button"
                     onClick={() => setPrimitiveTab(t.id)}
-                    className={`px-3 py-1 rounded text-xs font-medium transition-colors ${
-                      primitiveTab === t.id
-                        ? "bg-canvas text-ink border border-strong"
-                        : "text-ink-secondary hover:text-ink"
-                    }`}
+                    className={`px-3 py-1 rounded text-xs font-medium transition-colors ${primitiveTab === t.id
+                      ? "bg-canvas text-ink border border-strong"
+                      : "text-ink-secondary hover:text-ink"
+                      }`}
                   >
                     {t.label}
                   </button>
@@ -339,9 +336,8 @@ export default function MCPHubPage() {
                     return (
                       <div
                         key={tool.name}
-                        className={`p-4 flex items-start justify-between gap-4 transition-colors ${
-                          active ? "bg-surface" : "hover:bg-hover"
-                        }`}
+                        className={`p-4 flex items-start justify-between gap-4 transition-colors ${active ? "bg-surface" : "hover:bg-hover"
+                          }`}
                       >
                         <div className="space-y-1 min-w-0">
                           <div className="tabular text-xs font-semibold text-accent">{tool.name}</div>
@@ -586,11 +582,10 @@ export default function MCPHubPage() {
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-semibold text-ink">{conn.name}</span>
                         <span
-                          className={`tabular text-[11px] px-2 py-0.5 rounded ${
-                            conn.status === "connected"
-                              ? "bg-[var(--status-ok-tint)] text-status-ok"
-                              : "bg-[var(--status-err-tint)] text-status-err"
-                          }`}
+                          className={`tabular text-[11px] px-2 py-0.5 rounded ${conn.status === "connected"
+                            ? "bg-[var(--status-ok-tint)] text-status-ok"
+                            : "bg-[var(--status-err-tint)] text-status-err"
+                            }`}
                         >
                           {conn.status}
                         </span>

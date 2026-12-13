@@ -1,4 +1,0 @@
-metric,target,category
-Precision@K,0.85,Retrieval
-Faithfulness,0.92,Generation
-NDCG@K,0.88,Ranking

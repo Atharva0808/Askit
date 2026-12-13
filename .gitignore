@@ -1,19 +1,21 @@
-# dependencies (bun install)
+# dependencies
 node_modules
 
-# output
+# build & output
+.next
 out
 dist
 *.tgz
 
-# code coverage
+# caches & logs
 coverage
 *.lcov
-
-# logs
 logs
-_.log
-report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
+*.log
+.eslintcache
+.cache
+.pytest_cache
+*.tsbuildinfo
 
 # dotenv environment variable files
 .env
@@ -22,21 +24,12 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 .env.production.local
 .env.local
 
-# caches
-.eslintcache
-.cache
-*.tsbuildinfo
-
-# IntelliJ based IDEs
+# IDEs & OS
 .idea
-
-# Finder (MacOS) folder config
 .DS_Store
-.next
-node_modules
-.env
-.cursor/rules/
 
+# Python & local runtime data
 .venv/
 backend/.venv/
+backend/data/
 __pycache__/

@@ -4,37 +4,18 @@ export function AskitMark({ className = "w-6 h-6" }: { className?: string }) {
   return (
     <svg
       className={className}
-      viewBox="0 0 28 28"
+      viewBox="0 0 64 64"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
     >
-      <rect
-        x="3"
-        y="3"
-        width="22"
-        height="22"
-        rx="4"
-        stroke="var(--fg-primary)"
-        strokeWidth="1.6"
-      />
-      <path
-        d="M9 19L14 8L19 19"
-        stroke="var(--fg-primary)"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <line
-        x1="10.2"
-        y1="15.5"
-        x2="17.8"
-        y2="15.5"
-        stroke="var(--accent)"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-      <circle cx="20.5" cy="7.5" r="1.75" fill="var(--accent)" />
+      <g transform="translate(32, 32)">
+        <rect x="-4" y="-26" width="12" height="28" rx="6" fill="#ec4899" />
+        <rect x="-4" y="-26" width="12" height="28" rx="6" fill="#ec4899" transform="rotate(72)" />
+        <rect x="-4" y="-26" width="12" height="28" rx="6" fill="#ec4899" transform="rotate(144)" />
+        <rect x="-4" y="-26" width="12" height="28" rx="6" fill="#ec4899" transform="rotate(216)" />
+        <rect x="-4" y="-26" width="12" height="28" rx="6" fill="#ec4899" transform="rotate(288)" />
+      </g>
     </svg>
   );
 }
