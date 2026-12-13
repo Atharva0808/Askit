@@ -2,12 +2,27 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { User } from "@supabase/supabase-js";
-import { AskitMark } from "@/components/brand";
+import {
+  AskitMark,
+  IconAsk,
+  IconCorpus,
+  IconEval,
+  IconMCP,
+  IconObservability,
+} from "@/components/brand";
 
 type Chat = { id: string; title: string; updated_at: string };
+
+const NAV_ITEMS = [
+  { href: "/app", label: "Ask", Icon: IconAsk },
+  { href: "/app/documents", label: "Documents", Icon: IconCorpus },
+  { href: "/app/mcp", label: "Connections", Icon: IconMCP },
+  { href: "/app/eval", label: "Quality", Icon: IconEval },
+  { href: "/app/observability", label: "Activity", Icon: IconObservability },
+];
 
 export function AppSidebar({ user, chats }: { user: User; chats: Chat[] }) {
   const pathname = usePathname();
@@ -16,23 +31,30 @@ export function AppSidebar({ user, chats }: { user: User; chats: Chat[] }) {
   const currentChatId = searchParams.get("chatId");
   const supabase = createClient();
 
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameVal, setRenameVal] = useState("");
   const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set());
+  const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const sync = () => setIsOpen(window.innerWidth >= 1024);
-    sync();
-    window.addEventListener("resize", sync);
-    return () => window.removeEventListener("resize", sync);
+    setIsOpen(window.innerWidth >= 1024);
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setIsOpen(true);
+        setTimeout(() => searchRef.current?.focus(), 40);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   const filteredChats = chats
     .filter((c) => !deletedIds.has(c.id))
-    .filter((c) => (c.title || "New chat").toLowerCase().includes(searchQuery.toLowerCase()));
+    .filter((c) => (c.title || "Untitled").toLowerCase().includes(searchQuery.toLowerCase()));
 
   async function signOut() {
     await supabase.auth.signOut();
@@ -74,25 +96,40 @@ export function AppSidebar({ user, chats }: { user: User; chats: Chat[] }) {
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="fixed top-4 left-4 z-40 lg:hidden p-2 rounded-xl border border-subtle bg-panel/90 text-ink-secondary hover:text-ink backdrop-blur-md"
-          aria-label="Open sidebar"
+          className="fixed top-3 left-3 z-40 lg:hidden h-9 w-9 rounded-lg border border-subtle bg-sidebar flex items-center justify-center text-ink-secondary hover:text-ink"
+          aria-label="Open navigation"
         >
-          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-            <path strokeLinecap="round" d="M4 7h16M4 12h16M4 17h16" />
+          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <rect x="3" y="4" width="18" height="16" rx="2.5" />
+            <path d="M9 4v16" />
           </svg>
         </button>
-        <aside className="hidden lg:flex w-[52px] shrink-0 border-r border-subtle bg-panel flex-col items-center py-4 gap-3">
+        <aside className="hidden lg:flex w-14 shrink-0 border-r border-subtle bg-sidebar flex-col items-center py-4 gap-2">
           <button
             type="button"
             onClick={() => setIsOpen(true)}
-            className="p-2 rounded-xl text-ink-secondary hover:text-ink hover:bg-hover transition-colors"
+            className="h-9 w-9 rounded-lg flex items-center justify-center text-ink-muted hover:text-ink hover:bg-card transition-colors"
             title="Expand sidebar"
             aria-label="Expand sidebar"
           >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-              <path strokeLinecap="round" d="M4 7h16M4 12h16M4 17h16" />
-            </svg>
+            <AskitMark className="w-5 h-5" />
           </button>
+          <div className="w-6 border-t border-subtle my-1" />
+          {NAV_ITEMS.map(({ href, label, Icon }) => {
+            const active = pathname === href && !currentChatId;
+            return (
+              <Link
+                key={href}
+                href={href}
+                title={label}
+                className={`h-9 w-9 rounded-lg flex items-center justify-center transition-colors ${
+                  active ? "surface-active text-ink" : "text-ink-muted hover:text-ink hover:bg-card"
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+              </Link>
+            );
+          })}
         </aside>
       </>
     );
@@ -105,60 +142,103 @@ export function AppSidebar({ user, chats }: { user: User; chats: Chat[] }) {
         onClick={() => setIsOpen(false)}
       />
 
-      <aside className="fixed lg:relative z-50 lg:z-auto w-[264px] shrink-0 border-r border-subtle bg-panel flex flex-col h-full">
-        {/* Brand Row */}
-        <div className="px-4 pt-5 pb-3 flex items-center justify-between">
+      <aside className="fixed lg:relative z-50 lg:z-auto w-[252px] shrink-0 border-r border-subtle bg-sidebar flex flex-col h-full select-none">
+        {/* Brand Row (16px padding, exact 4px grid) */}
+        <div className="px-4 pt-4 pb-3 flex items-center justify-between">
           <Link
             href="/app"
             onClick={() => window.dispatchEvent(new CustomEvent("reset-chat"))}
-            className="inline-flex items-center gap-2.5 text-ink font-semibold tracking-tight"
+            className="inline-flex items-center gap-2.5 text-ink"
           >
-            <AskitMark className="w-5 h-5" />
-            <span className="text-base font-semibold">Askit</span>
+            <AskitMark className="w-5 h-5 shrink-0" />
+            <span className="text-[16px] font-medium tracking-tight leading-none">Askit</span>
           </Link>
           <button
             type="button"
             onClick={() => setIsOpen(false)}
-            className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-hover transition-colors"
+            className="h-7 w-7 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-card transition-colors"
             aria-label="Collapse sidebar"
           >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-              <rect x="3" y="4" width="18" height="16" rx="2" />
+            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <rect x="3" y="4" width="18" height="16" rx="2.5" />
               <path d="M9 4v16" />
             </svg>
           </button>
         </div>
 
-        {/* New Chat + Search */}
-        <div className="px-3 pb-3 space-y-2">
-          <Link
-            href="/app"
-            onClick={() => window.dispatchEvent(new CustomEvent("reset-chat"))}
-            className="flex items-center gap-2 px-3 py-2 rounded-xl bg-surface hover:bg-hover border border-subtle hover:border-strong text-ink text-xs font-medium transition-colors w-full"
-          >
-            <svg className="w-3.5 h-3.5 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" d="M12 5v14M5 12h14" />
+        {/* Search Input with Keycaps */}
+        <div className="px-4 pb-4">
+          <div className="relative flex items-center">
+            <svg
+              className="w-3.5 h-3.5 text-ink-muted absolute left-3 pointer-events-none"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path strokeLinecap="round" d="M20 20l-3.5-3.5" />
             </svg>
-            New chat
-          </Link>
-
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search chats..."
-            className="field-input py-1.5 px-3 text-xs rounded-xl"
-          />
+            <input
+              ref={searchRef}
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search"
+              className="w-full h-9 pl-8 pr-14 rounded-[9px] bg-card border border-subtle text-[13px] text-ink placeholder-ink-muted focus:outline-none focus:border-strong transition-colors"
+            />
+            <div className="absolute right-2 flex items-center gap-1 pointer-events-none">
+              <span className="keycap">⌘</span>
+              <span className="keycap">K</span>
+            </div>
+          </div>
         </div>
 
-        {/* Recent Chats */}
-        <div className="flex-1 min-h-0 flex flex-col px-2.5 pb-2 gap-1">
-          <div className="px-2 py-1 text-[11px] font-medium text-ink-muted">Recent</div>
+        {/* Primary Navigation */}
+        <div className="px-3 pt-4 pb-3 border-t border-subtle">
+          <div className="px-2.5 pb-2 tabular text-[12px] text-ink-muted">Navigation</div>
+          <nav className="space-y-1" aria-label="Main navigation">
+            {NAV_ITEMS.map(({ href, label, Icon }) => {
+              const active = pathname === href && (href !== "/app" || !currentChatId);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  onClick={() => {
+                    if (href === "/app") window.dispatchEvent(new CustomEvent("reset-chat"));
+                  }}
+                  className={`h-9 px-2.5 rounded-[9px] flex items-center gap-2.5 text-[14px] transition-colors ${
+                    active
+                      ? "surface-active text-ink font-medium"
+                      : "text-ink-secondary hover:text-ink hover:bg-card border border-transparent"
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? "text-ink" : "text-ink-muted"}`} />
+                  <span className="truncate">{label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Recent Threads */}
+        <div className="flex-1 min-h-0 flex flex-col px-3 pt-4 pb-2 border-t border-subtle">
+          <div className="px-2.5 pb-2 flex items-center justify-between">
+            <span className="tabular text-[12px] text-ink-muted">Threads</span>
+            <Link
+              href="/app"
+              onClick={() => window.dispatchEvent(new CustomEvent("reset-chat"))}
+              className="h-5 px-1.5 rounded text-[12px] text-ink-muted hover:text-ink hover:bg-card transition-colors inline-flex items-center"
+              title="New thread"
+            >
+              + New
+            </Link>
+          </div>
 
           <div className="flex-1 overflow-y-auto space-y-0.5 pr-0.5">
             {filteredChats.length === 0 ? (
-              <p className="text-xs text-ink-muted px-2 py-6 text-center">
-                {searchQuery ? "No matching chats" : "No chats yet"}
+              <p className="px-2.5 py-3 text-[13px] text-ink-muted">
+                {searchQuery ? "No matches" : "No threads yet"}
               </p>
             ) : (
               filteredChats.map((chat) => {
@@ -168,10 +248,10 @@ export function AppSidebar({ user, chats }: { user: User; chats: Chat[] }) {
                   <Link
                     key={chat.id}
                     href={`/app?chatId=${chat.id}`}
-                    className={`group flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs transition-colors ${
+                    className={`group h-8 px-2.5 rounded-[8px] flex items-center justify-between gap-2 text-[13px] transition-colors ${
                       isCurrent
-                        ? "bg-surface text-ink font-medium border border-strong"
-                        : "text-ink-secondary hover:text-ink hover:bg-white/[0.04] border border-transparent"
+                        ? "surface-active text-ink font-medium"
+                        : "text-ink-secondary hover:text-ink hover:bg-card border border-transparent"
                     }`}
                   >
                     {isRenaming ? (
@@ -189,10 +269,10 @@ export function AppSidebar({ user, chats }: { user: User; chats: Chat[] }) {
                           }
                         }}
                         onClick={(e) => e.preventDefault()}
-                        className="bg-transparent outline-none text-xs text-ink flex-1 min-w-0"
+                        className="bg-transparent outline-none text-[13px] text-ink flex-1 min-w-0"
                       />
                     ) : (
-                      <span className="truncate flex-1 min-w-0">{chat.title || "New chat"}</span>
+                      <span className="truncate flex-1 min-w-0">{chat.title || "Untitled"}</span>
                     )}
 
                     <span className="shrink-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -204,20 +284,20 @@ export function AppSidebar({ user, chats }: { user: User; chats: Chat[] }) {
                           setRenamingId(chat.id);
                           setRenameVal(chat.title || "");
                         }}
-                        className="p-1 rounded-md hover:bg-hover text-ink-muted hover:text-ink"
-                        aria-label="Rename chat"
+                        className="p-1 rounded hover:bg-raised text-ink-muted hover:text-ink"
+                        aria-label="Rename"
                       >
-                        <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                        <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
                           <path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4L16.5 3.5z" />
                         </svg>
                       </button>
                       <button
                         type="button"
                         onClick={(e) => deleteChat(e, chat.id)}
-                        className="p-1 rounded-md hover:bg-hover text-ink-muted hover:text-status-err"
-                        aria-label="Delete chat"
+                        className="p-1 rounded hover:bg-raised text-ink-muted hover:text-status-err"
+                        aria-label="Delete"
                       >
-                        <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                        <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
                           <path d="M3 6h18M8 6V4h8v2m-9 0v14h10V6" />
                         </svg>
                       </button>
@@ -229,39 +309,27 @@ export function AppSidebar({ user, chats }: { user: User; chats: Chat[] }) {
           </div>
         </div>
 
-        {/* Account Footer */}
-        <div className="p-3 border-t border-subtle">
-          <div className="p-2.5 rounded-xl bg-surface border border-subtle flex items-center gap-2.5">
-            {user.user_metadata?.avatar_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={user.user_metadata.avatar_url}
-                alt=""
-                className="w-7 h-7 rounded-full shrink-0 object-cover"
-              />
-            ) : (
-              <div className="w-7 h-7 rounded-full bg-hover border border-strong flex items-center justify-center text-ink text-xs font-semibold shrink-0">
-                {(user.email ?? "A")[0].toUpperCase()}
-              </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-medium text-ink truncate">
-                {user.user_metadata?.full_name ?? user.email?.split("@")[0] ?? "User"}
-              </p>
-              <p className="text-[11px] text-ink-muted truncate">{user.email}</p>
+        {/* Quiet User Footer */}
+        <div className="p-3 border-t border-subtle flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-full bg-raised border border-subtle flex items-center justify-center text-[12px] font-medium text-ink shrink-0">
+              {(user.user_metadata?.full_name ?? user.email ?? "A")[0].toUpperCase()}
             </div>
-            <button
-              type="button"
-              onClick={signOut}
-              className="p-1.5 rounded-lg text-ink-muted hover:text-status-err hover:bg-hover transition-colors"
-              title="Sign out"
-              aria-label="Sign out"
-            >
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M16 17l5-5-5-5M21 12H9m4 9H5a2 2 0 01-2-2V5a2 2 0 012-2h8" />
-              </svg>
-            </button>
+            <span className="text-[13px] font-medium text-ink truncate">
+              {user.user_metadata?.full_name ?? user.email?.split("@")[0] ?? "Account"}
+            </span>
           </div>
+          <button
+            type="button"
+            onClick={signOut}
+            className="h-7 w-7 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-card transition-colors shrink-0"
+            title="Sign out"
+            aria-label="Sign out"
+          >
+            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M16 17l5-5-5-5M21 12H9m4 9H5a2 2 0 01-2-2V5a2 2 0 012-2h8" />
+            </svg>
+          </button>
         </div>
       </aside>
     </>

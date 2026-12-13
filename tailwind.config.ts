@@ -9,10 +9,10 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        sidebar: "var(--bg-sidebar)",
         canvas: "var(--bg-canvas)",
-        panel: "var(--bg-panel)",
-        surface: "var(--bg-surface)",
-        hover: "var(--bg-hover)",
+        card: "var(--bg-card)",
+        raised: "var(--bg-raised)",
         subtle: "var(--border-subtle)",
         strong: "var(--border-strong)",
         ink: {
@@ -22,7 +22,6 @@ const config: Config = {
         },
         accent: {
           DEFAULT: "var(--accent)",
-          hover: "var(--accent-hover)",
           tint: "var(--accent-tint)",
         },
         status: {
@@ -33,7 +32,6 @@ const config: Config = {
       },
       fontFamily: {
         sans: ["var(--font-sans)"],
-        serif: ["var(--font-serif)"],
         mono: ["var(--font-mono)"],
       },
     },

@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MarkdownRenderer } from "./markdown-renderer";
-import { AskitMark, IconCorpus, IconMCP, IconShield } from "./brand";
 
 type Citation = {
   citation_id: number;
@@ -14,20 +13,12 @@ type Citation = {
   page_number: number;
   section_title: string;
   excerpt: string;
-  dense_score: number;
-  bm25_score: number;
-  rrf_score: number;
   rerank_score: number;
-  verified: boolean;
 };
 
 type PipelineTimings = {
-  query_rewrite_ms: number;
-  embedding_ms: number;
   retrieval_ms: number;
   reranking_ms: number;
-  compression_ms: number;
-  mcp_ms: number;
   llm_ms: number;
   total_ms: number;
 };
@@ -35,15 +26,8 @@ type PipelineTimings = {
 type MessageMeta = {
   trace_id: string;
   abstained?: boolean;
-  abstention_reason?: string | null;
-  rewritten_query?: string;
-  expanded_queries?: string[];
   citations: Citation[];
-  mcp_calls?: Array<{ server?: string; tool: string; arguments?: Record<string, unknown>; output?: unknown }>;
-  security_flags?: string[];
-  cache_hit?: boolean;
   timings?: PipelineTimings;
-  token_usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
 };
 
 type ThreadMessage = {
@@ -55,24 +39,43 @@ type ThreadMessage = {
 
 type CollectionItem = { name: string; document_count: number; chunk_count: number };
 
-const STARTER_PROMPTS = [
-  {
-    label: "Summarize my documents",
-    prompt: "Summarize the core findings across my indexed documents with page citations.",
-  },
-  {
-    label: "Compare key details",
-    prompt: "Compare important facts and numbers across my documents and highlight any gaps.",
-  },
-  {
-    label: "Extract cited specs",
-    prompt: "Extract key specifications from my knowledge base with exact page references.",
-  },
-  {
-    label: "Check MCP tools",
-    prompt: "List my indexed collections and summarize what knowledge is currently available.",
-  },
+const SUGGESTED_QUESTIONS = [
+  "Summarize the main points across my uploaded documents",
+  "Compare key numbers and highlight any differences between files",
+  "Extract important requirements with their page numbers",
 ];
+
+function TactileFolioObject() {
+  return (
+    <div className="relative w-20 h-20 shrink-0 select-none" aria-hidden="true">
+      {/* Back frosted sheet */}
+      <div
+        className="absolute inset-2 rounded-[10px] border border-white/[0.1] bg-[#222226]"
+        style={{ transform: "rotate(-8deg) translate(-4px, 2px)" }}
+      />
+      {/* Middle graphite sheet */}
+      <div
+        className="absolute inset-2 rounded-[10px] border border-white/[0.14] bg-[#2c2c31]"
+        style={{ transform: "rotate(-2deg)" }}
+      />
+      {/* Front ivory archival folio card */}
+      <div
+        className="absolute inset-2 rounded-[10px] bg-[#ebe6dc] border border-white/40 shadow-[0_10px_24px_rgba(0,0,0,0.45)] p-2.5 flex flex-col justify-between"
+        style={{ transform: "rotate(5deg) translate(3px, -1px)" }}
+      >
+        <div className="space-y-1.5">
+          <div className="h-[2px] w-7 rounded-full bg-[#19191b]/30" />
+          <div className="h-[2px] w-10 rounded-full bg-[#19191b]/20" />
+          <div className="h-[2px] w-8 rounded-full bg-[#ec4899]/70" />
+          <div className="h-[2px] w-9 rounded-full bg-[#19191b]/20" />
+        </div>
+        <div className="self-end px-1.5 py-0.5 rounded-[4px] bg-[#19191b] text-[#ededed] font-mono text-[9px] leading-none">
+          p.14
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function Chat({ initialChatId }: { initialChatId: string | null }) {
   const router = useRouter();
@@ -84,30 +87,17 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
   const [loadingThread, setLoadingThread] = useState(Boolean(initialChatId));
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Retrieval options (tucked inside a clean popover in the composer)
   const [collections, setCollections] = useState<CollectionItem[]>([]);
   const [selectedCollection, setSelectedCollection] = useState("all");
   const [retrievalMode, setRetrievalMode] = useState<"hybrid" | "dense" | "bm25">("hybrid");
-  const [topK, setTopK] = useState(6);
-  const [enableMultiQuery, setEnableMultiQuery] = useState(true);
-  const [enableRerank, setEnableRerank] = useState(true);
-  const [enableCompression, setEnableCompression] = useState(true);
-  const [enableMcpTools, setEnableMcpTools] = useState(true);
-  const [strictAbstention, setStrictAbstention] = useState(true);
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
-  // On-demand slide-over Evidence & Trace drawer (closed by default)
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<"citations" | "trace">("citations");
-  const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null);
-  const [highlightedCitationId, setHighlightedCitationId] = useState<number | null>(null);
-  const [quickIngesting, setQuickIngesting] = useState(false);
-  const [quickNotice, setQuickNotice] = useState<string | null>(null);
+  const [activeSource, setActiveSource] = useState<{ citations: Citation[]; selectedId: number } | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
-  const quickFileRef = useRef<HTMLInputElement>(null);
-  const settingsRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const loadCollections = useCallback(() => {
     fetch("/api/engine/collections")
@@ -126,18 +116,6 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
     chatIdRef.current = chatId;
   }, [chatId]);
 
-  useEffect(() => {
-    function handleOutside(e: MouseEvent) {
-      if (settingsRef.current && !settingsRef.current.contains(e.target as Node)) {
-        setSettingsOpen(false);
-      }
-    }
-    if (settingsOpen) {
-      document.addEventListener("mousedown", handleOutside);
-      return () => document.removeEventListener("mousedown", handleOutside);
-    }
-  }, [settingsOpen]);
-
   const resetThread = useCallback(() => {
     abortRef.current?.abort();
     setIsStreaming(false);
@@ -146,8 +124,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
     setErrorMsg(null);
     setChatId(null);
     chatIdRef.current = null;
-    setSelectedMessageId(null);
-    setDrawerOpen(false);
+    setActiveSource(null);
     setLoadingThread(false);
   }, []);
 
@@ -195,12 +172,12 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  async function handleQuickUpload(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    setQuickIngesting(true);
-    setQuickNotice(null);
+    setUploading(true);
+    setUploadNotice(null);
     setErrorMsg(null);
 
     const fd = new FormData();
@@ -213,17 +190,13 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
     try {
       const res = await fetch("/api/engine/documents/ingest", { method: "POST", body: fd });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || data.error || "Failed to ingest document");
-      setQuickNotice(
-        data.duplicate
-          ? data.message
-          : `Added "${file.name}" (${data.chunk_count} chunks indexed).`
-      );
+      if (!res.ok) throw new Error(data.detail || data.error || "Upload failed");
+      setUploadNotice(data.duplicate ? data.message : `${file.name} is ready for questions`);
       loadCollections();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Upload failed");
     } finally {
-      setQuickIngesting(false);
+      setUploading(false);
     }
   }
 
@@ -232,8 +205,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
     if (!q || isStreaming) return;
 
     setErrorMsg(null);
-    setQuickNotice(null);
-    setSettingsOpen(false);
+    setUploadNotice(null);
     setInput("");
 
     if (!chatIdRef.current) {
@@ -256,13 +228,9 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
       }
     }
 
-    const userMsg: ThreadMessage = {
-      id: `u-${Date.now()}`,
-      role: "user",
-      content: q,
-    };
+    const userMsg: ThreadMessage = { id: `u-${Date.now()}`, role: "user", content: q };
     const assistantId = `a-${Date.now()}`;
-    const assistantPlaceholder: ThreadMessage = {
+    const placeholder: ThreadMessage = {
       id: assistantId,
       role: "assistant",
       content: "",
@@ -270,8 +238,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
     };
 
     const historyPayload = messages.slice(-6).map((m) => ({ role: m.role, content: m.content }));
-    setMessages((prev) => [...prev, userMsg, assistantPlaceholder]);
-    setSelectedMessageId(assistantId);
+    setMessages((prev) => [...prev, userMsg, placeholder]);
     setIsStreaming(true);
 
     if (chatIdRef.current) {
@@ -294,23 +261,21 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
           query: q,
           history: historyPayload,
           retrieval_mode: retrievalMode,
-          top_k: topK,
+          top_k: 6,
           enable_query_rewrite: true,
-          enable_multi_query: enableMultiQuery,
-          enable_reranking: enableRerank,
-          enable_compression: enableCompression,
-          enable_mcp_tools: enableMcpTools,
-          strict_abstention: strictAbstention,
-          filters: {
-            collection: selectedCollection === "all" ? null : selectedCollection,
-          },
+          enable_multi_query: true,
+          enable_reranking: true,
+          enable_compression: true,
+          enable_mcp_tools: true,
+          strict_abstention: true,
+          filters: { collection: selectedCollection === "all" ? null : selectedCollection },
           stream: true,
         }),
       });
 
       if (!res.ok || !res.body) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || errData.error || `Server error (${res.status})`);
+        throw new Error(errData.detail || errData.error || `Request failed (${res.status})`);
       }
 
       const reader = res.body.getReader();
@@ -334,16 +299,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantId
-                    ? {
-                        ...m,
-                        meta: {
-                          trace_id: payload.trace_id,
-                          rewritten_query: payload.rewritten_query,
-                          expanded_queries: payload.expanded_queries,
-                          citations: payload.citations || [],
-                          mcp_calls: payload.mcp_calls || [],
-                        },
-                      }
+                    ? { ...m, meta: { trace_id: payload.trace_id, citations: payload.citations || [] } }
                     : m
                 )
               );
@@ -365,15 +321,8 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
                         meta: {
                           trace_id: r.trace_id,
                           abstained: r.abstained,
-                          abstention_reason: r.abstention_reason,
-                          rewritten_query: r.rewritten_query,
-                          expanded_queries: r.expanded_queries,
                           citations: r.citations || [],
-                          mcp_calls: r.mcp_calls || [],
-                          security_flags: r.security_flags || [],
-                          cache_hit: r.cache_hit,
                           timings: r.timings,
-                          token_usage: r.token_usage,
                         },
                       }
                     : m
@@ -381,7 +330,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
               );
             }
           } catch {
-            /* ignore partial chunk */
+            /* partial frame */
           }
         }
       }
@@ -397,8 +346,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
       }
     } catch (err) {
       if ((err as Error).name !== "AbortError") {
-        const msg = err instanceof Error ? err.message : "Query execution failed";
-        setErrorMsg(msg);
+        setErrorMsg(err instanceof Error ? err.message : "Could not complete request");
         setMessages((prev) => prev.filter((m) => !(m.id === assistantId && !m.content)));
       }
     } finally {
@@ -406,125 +354,86 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
     }
   }
 
-  const totalIndexedDocs = collections.reduce((acc, c) => acc + c.document_count, 0);
-  const inspectedMessage =
-    messages.find((m) => m.id === selectedMessageId && m.role === "assistant") ??
-    [...messages].reverse().find((m) => m.role === "assistant");
+  const totalDocs = collections.reduce((acc, c) => acc + c.document_count, 0);
 
   return (
-    <div className="h-full flex flex-col bg-canvas relative overflow-hidden">
-      {/* Main Conversation Stream */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-20 sm:pt-24 pb-36">
-        <div className="max-w-3xl mx-auto w-full min-h-full flex flex-col">
+    <div className="h-full flex flex-col bg-canvas relative">
+      {/* Scrollable Thread */}
+      <div className="flex-1 overflow-y-auto px-6 lg:px-8 py-8">
+        <div className="max-w-2xl mx-auto w-full min-h-full flex flex-col">
           {loadingThread ? (
-            <div className="space-y-4 py-12">
-              <div className="h-4 w-44 bg-surface rounded-lg animate-pulse" />
-              <div className="h-24 w-full bg-panel border border-subtle rounded-2xl animate-pulse" />
+            <div className="space-y-4 py-10">
+              <div className="h-4 w-40 bg-card rounded animate-pulse" />
+              <div className="h-20 w-full bg-card rounded-[14px] animate-pulse" />
             </div>
           ) : messages.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-center py-8">
-              <AskitMark className="w-12 h-12 sm:w-14 sm:h-14 mb-5" />
-              <h1 className="text-2xl sm:text-4xl font-semibold tracking-tight text-ink mb-2.5">
-                How can I help you today?
-              </h1>
-              <p className="text-sm text-ink-secondary max-w-md mb-8 leading-relaxed">
-                Ask questions grounded in your indexed documents and connected MCP servers with page-level citations.
-              </p>
+            <div className="flex-1 flex flex-col justify-center py-8 space-y-8">
+              <div className="flex items-center gap-5">
+                <TactileFolioObject />
+                <div className="space-y-1.5">
+                  <h1 className="text-[28px] font-normal tracking-[-0.02em] text-ink leading-tight">
+                    Ask your documents
+                  </h1>
+                  <p className="text-[14px] text-ink-secondary max-w-md">
+                    Every answer cites the exact document and page it came from
+                  </p>
+                </div>
+              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-lg">
-                {STARTER_PROMPTS.map((item) => (
+              <div className="surface-card divide-y divide-subtle overflow-hidden">
+                {SUGGESTED_QUESTIONS.map((q) => (
                   <button
-                    key={item.label}
+                    key={q}
                     type="button"
-                    onClick={() => submitQuery(item.prompt)}
-                    className="px-4 py-3.5 rounded-2xl border border-subtle bg-panel hover:bg-surface hover:border-strong text-left transition-colors"
+                    onClick={() => submitQuery(q)}
+                    className="w-full px-4 py-3.5 text-left text-[13.5px] text-ink-secondary hover:text-ink hover:bg-raised/60 transition-colors flex items-center justify-between gap-4"
                   >
-                    <div className="text-xs font-medium text-ink">{item.label}</div>
-                    <div className="text-[11px] text-ink-muted mt-0.5 line-clamp-1">{item.prompt}</div>
+                    <span>{q}</span>
+                    <svg className="w-4 h-4 text-ink-muted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14m-5-5l5 5-5 5" />
+                    </svg>
                   </button>
                 ))}
               </div>
-
-              {totalIndexedDocs > 0 && (
-                <p className="tabular text-[11px] text-ink-muted mt-6">
-                  {totalIndexedDocs} {totalIndexedDocs === 1 ? "document" : "documents"} ready for retrieval
-                </p>
-              )}
             </div>
           ) : (
-            <div className="space-y-6">
+            <div className="space-y-8 pb-6">
               {messages.map((msg) => {
                 if (msg.role === "user") {
                   return (
                     <div key={msg.id} className="flex justify-end enter-rise">
-                      <div className="max-w-xl rounded-2xl bg-surface border border-subtle px-4 py-2.5 text-sm text-ink">
+                      <div className="max-w-lg rounded-[12px] bg-raised border border-subtle px-4 py-2.5 text-[14px] text-ink">
                         {msg.content}
                       </div>
                     </div>
                   );
                 }
 
-                const meta = msg.meta;
-                const citations = meta?.citations ?? [];
-
+                const citations = msg.meta?.citations ?? [];
                 return (
                   <article key={msg.id} className="space-y-3 enter-rise">
                     {msg.content ? (
                       <MarkdownRenderer content={msg.content} />
                     ) : (
-                      <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-panel border border-subtle text-xs text-ink-secondary">
-                        <AskitMark className="w-3.5 h-3.5 animate-spin" />
-                        <span>Retrieving context and verifying citations...</span>
-                      </div>
+                      <div className="text-[13px] text-ink-muted">Reading passages...</div>
                     )}
 
-                    {/* Clean Citation & Grounding Footer */}
-                    {(citations.length > 0 || meta?.timings || meta?.abstained || (meta?.security_flags?.length ?? 0) > 0) && (
+                    {citations.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        {meta?.abstained && (
-                          <span className="px-2.5 py-1 rounded-full bg-[var(--status-warn-tint)] text-status-warn text-[11px] font-medium">
-                            Abstained · Insufficient evidence
-                          </span>
-                        )}
-
-                        {meta?.security_flags && meta.security_flags.length > 0 && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--status-err-tint)] text-status-err text-[11px]">
-                            <IconShield className="w-3 h-3" />
-                            Security guard active
-                          </span>
-                        )}
-
                         {citations.map((cit) => (
                           <button
                             key={cit.chunk_id}
                             type="button"
-                            onClick={() => {
-                              setSelectedMessageId(msg.id);
-                              setHighlightedCitationId(cit.citation_id);
-                              setDrawerTab("citations");
-                              setDrawerOpen(true);
-                            }}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-subtle bg-panel hover:bg-surface hover:border-strong text-[11px] text-ink-secondary hover:text-ink transition-colors"
+                            onClick={() =>
+                              setActiveSource({ citations, selectedId: cit.citation_id })
+                            }
+                            className="folio-tag"
                           >
-                            <span className="tabular font-semibold text-accent">[{cit.citation_id}]</span>
-                            <span className="truncate max-w-[140px]">{cit.document_name}</span>
-                            <span className="tabular text-ink-muted">p.{cit.page_number}</span>
+                            <span className="folio-tag-dot" />
+                            <span className="font-sans truncate max-w-[150px]">{cit.document_name}</span>
+                            <span className="text-ink-muted">p.{cit.page_number}</span>
                           </button>
                         ))}
-
-                        {meta?.timings && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedMessageId(msg.id);
-                              setDrawerTab("trace");
-                              setDrawerOpen(true);
-                            }}
-                            className="tabular px-2.5 py-1 rounded-full text-[11px] text-ink-muted hover:text-ink hover:bg-panel transition-colors"
-                          >
-                            {meta.timings.total_ms.toFixed(0)} ms · Trace
-                          </button>
-                        )}
                       </div>
                     )}
                   </article>
@@ -533,23 +442,20 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
             </div>
           )}
 
-          {quickNotice && (
-            <div className="mt-4 p-3 rounded-xl border border-[var(--status-ok)] bg-[var(--status-ok-tint)] text-status-ok text-xs flex items-center justify-between">
-              <span>{quickNotice}</span>
-              <button type="button" onClick={() => setQuickNotice(null)} className="underline ml-3">
-                Dismiss
+          {uploadNotice && (
+            <div className="mt-4 px-3.5 py-2.5 rounded-[10px] border border-subtle bg-card text-[13px] text-status-ok flex items-center justify-between">
+              <span>{uploadNotice}</span>
+              <button type="button" onClick={() => setUploadNotice(null)} className="text-ink-muted hover:text-ink">
+                Close
               </button>
             </div>
           )}
 
           {errorMsg && (
-            <div
-              role="alert"
-              className="mt-4 p-3 rounded-xl border border-[var(--status-err)] bg-[var(--status-err-tint)] text-status-err text-xs flex items-center justify-between"
-            >
+            <div role="alert" className="mt-4 px-3.5 py-2.5 rounded-[10px] border border-subtle bg-card text-[13px] text-status-err flex items-center justify-between">
               <span>{errorMsg}</span>
-              <button type="button" onClick={() => setErrorMsg(null)} className="underline ml-3">
-                Dismiss
+              <button type="button" onClick={() => setErrorMsg(null)} className="text-ink-muted hover:text-ink">
+                Close
               </button>
             </div>
           )}
@@ -558,302 +464,143 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
         </div>
       </div>
 
-      {/* Floating Sleek Composer */}
-      <div className="pointer-events-none fixed sm:absolute bottom-0 left-0 right-0 px-3 sm:px-6 pb-4 pt-6 bg-gradient-to-t from-canvas via-canvas/90 to-transparent z-20">
+      {/* Tactile Bottom Composer */}
+      <div className="shrink-0 px-6 lg:px-8 pb-5 pt-2 bg-canvas">
         <input
-          ref={quickFileRef}
+          ref={fileRef}
           type="file"
           accept=".pdf,.docx,.txt,.md,.markdown,.csv"
-          onChange={handleQuickUpload}
+          onChange={handleFileUpload}
           className="hidden"
         />
 
-        <div className="pointer-events-auto max-w-3xl mx-auto relative" ref={settingsRef}>
-          {/* Lightweight Retrieval Popover (only visible when user clicks Tune icon) */}
-          {settingsOpen && (
-            <div className="absolute bottom-full left-0 mb-2 w-full sm:w-96 rounded-2xl border border-strong bg-panel p-4 shadow-2xl space-y-3 text-xs enter-rise">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-ink">Retrieval options</span>
-                <button type="button" onClick={() => setSettingsOpen(false)} className="text-ink-muted hover:text-ink">
-                  Done
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-ink-muted mb-1">Search mode</label>
-                  <select
-                    value={retrievalMode}
-                    onChange={(e) => setRetrievalMode(e.target.value as "hybrid" | "dense" | "bm25")}
-                    className="field-input py-1.5"
-                  >
-                    <option value="hybrid">Hybrid (Vector + BM25)</option>
-                    <option value="dense">Dense semantic</option>
-                    <option value="bm25">BM25 keyword</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-ink-muted mb-1">Collection</label>
-                  <select
-                    value={selectedCollection}
-                    onChange={(e) => setSelectedCollection(e.target.value)}
-                    className="field-input py-1.5"
-                  >
-                    <option value="all">All ({totalIndexedDocs})</option>
-                    {collections.map((c) => (
-                      <option key={c.name} value={c.name}>
-                        {c.name} ({c.document_count})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-ink-secondary">Top-K passages</span>
-                <select
-                  value={topK}
-                  onChange={(e) => setTopK(Number(e.target.value))}
-                  className="tabular bg-surface border border-subtle rounded-lg px-2 py-1 text-ink"
-                >
-                  {[3, 5, 6, 8, 10].map((k) => (
-                    <option key={k} value={k}>
-                      {k}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 pt-1 border-t border-subtle text-ink-secondary">
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={enableRerank}
-                    onChange={(e) => setEnableRerank(e.target.checked)}
-                    className="accent-[var(--accent)]"
-                  />
-                  <span>Cross-encoder rerank</span>
-                </label>
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={enableMultiQuery}
-                    onChange={(e) => setEnableMultiQuery(e.target.checked)}
-                    className="accent-[var(--accent)]"
-                  />
-                  <span>Multi-query</span>
-                </label>
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={enableCompression}
-                    onChange={(e) => setEnableCompression(e.target.checked)}
-                    className="accent-[var(--accent)]"
-                  />
-                  <span>Context compression</span>
-                </label>
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={enableMcpTools}
-                    onChange={(e) => setEnableMcpTools(e.target.checked)}
-                    className="accent-[var(--accent)]"
-                  />
-                  <span>MCP tools</span>
-                </label>
-                <label className="inline-flex items-center gap-2 cursor-pointer col-span-2">
-                  <input
-                    type="checkbox"
-                    checked={strictAbstention}
-                    onChange={(e) => setStrictAbstention(e.target.checked)}
-                    className="accent-[var(--accent)]"
-                  />
-                  <span>Strict abstention when evidence is missing</span>
-                </label>
-              </div>
-            </div>
-          )}
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void submitQuery();
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submitQuery();
+          }}
+          className="max-w-2xl mx-auto rounded-[14px] bg-card border border-strong shadow-[0_8px_28px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.05)] overflow-hidden"
+        >
+          <textarea
+            rows={2}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void submitQuery();
+              }
             }}
-            className="rounded-2xl border border-subtle bg-panel/95 backdrop-blur-md px-3 py-2 flex items-end gap-2 shadow-xl focus-within:border-strong transition-colors"
-          >
-            <button
-              type="button"
-              onClick={() => quickFileRef.current?.click()}
-              disabled={quickIngesting || isStreaming}
-              title="Upload PDF, DOCX, Markdown, TXT, or CSV"
-              className="p-2 rounded-xl text-ink-secondary hover:text-ink hover:bg-hover transition-colors shrink-0"
-            >
-              <IconCorpus className="w-4 h-4" />
-            </button>
+            placeholder={uploading ? "Indexing file..." : "Ask a question about your files..."}
+            className="w-full bg-transparent px-4 pt-3.5 pb-2 text-[14px] text-ink placeholder-ink-muted outline-none resize-none"
+          />
 
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(!settingsOpen)}
-              title="Retrieval & MCP options"
-              className={`p-2 rounded-xl transition-colors shrink-0 ${
-                settingsOpen ? "bg-accent-tint text-accent" : "text-ink-secondary hover:text-ink hover:bg-hover"
-              }`}
-            >
-              <IconMCP className="w-4 h-4" />
-            </button>
+          <div className="px-3 pb-2.5 pt-1 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                disabled={uploading || isStreaming}
+                className="h-7 px-2.5 rounded-[7px] bg-raised border border-subtle text-[12px] text-ink-secondary hover:text-ink inline-flex items-center gap-1.5 transition-colors"
+              >
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
+                </svg>
+                <span>{uploading ? "Uploading" : "Attach"}</span>
+              </button>
 
-            <textarea
-              rows={1}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void submitQuery();
-                }
-              }}
-              placeholder={quickIngesting ? "Indexing document..." : "Ask Askit anything from your documents..."}
-              className="flex-1 bg-transparent text-sm text-ink placeholder-ink-muted outline-none py-2 resize-none max-h-36"
-            />
+              <select
+                value={selectedCollection}
+                onChange={(e) => setSelectedCollection(e.target.value)}
+                aria-label="Collection scope"
+                className="h-7 px-2 rounded-[7px] bg-transparent hover:bg-raised border border-transparent hover:border-subtle text-[12px] text-ink-muted hover:text-ink outline-none transition-colors"
+              >
+                <option value="all" className="bg-sidebar">
+                  All files ({totalDocs})
+                </option>
+                {collections.map((c) => (
+                  <option key={c.name} value={c.name} className="bg-sidebar">
+                    {c.name} ({c.document_count})
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={retrievalMode}
+                onChange={(e) => setRetrievalMode(e.target.value as "hybrid" | "dense" | "bm25")}
+                aria-label="Search mode"
+                className="hidden sm:block h-7 px-2 rounded-[7px] bg-transparent hover:bg-raised border border-transparent hover:border-subtle text-[12px] text-ink-muted hover:text-ink outline-none transition-colors"
+              >
+                <option value="hybrid" className="bg-sidebar">Hybrid search</option>
+                <option value="dense" className="bg-sidebar">Semantic</option>
+                <option value="bm25" className="bg-sidebar">Keyword</option>
+              </select>
+            </div>
 
             {isStreaming ? (
               <button
                 type="button"
                 onClick={() => abortRef.current?.abort()}
-                className="p-2 rounded-xl bg-surface border border-strong text-status-err hover:bg-hover shrink-0"
-                aria-label="Stop"
+                className="btn-secondary h-8 px-3 text-[12px] text-status-err"
               >
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="6" y="6" width="12" height="12" rx="2" />
-                </svg>
+                Stop
               </button>
             ) : (
               <button
                 type="submit"
                 disabled={!input.trim()}
-                className="p-2 rounded-xl bg-[#fafafa] text-[#09090b] hover:bg-[#e4e4e7] disabled:opacity-30 disabled:cursor-not-allowed transition-all shrink-0"
-                aria-label="Send query"
+                className="btn-primary h-8 px-3.5 text-[12.5px]"
               >
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 19V5m0 0l-6 6m6-6l6 6" />
-                </svg>
+                Ask
               </button>
             )}
-          </form>
-        </div>
+          </div>
+        </form>
       </div>
 
-      {/* On-Demand Slide-Over Evidence & Trace Drawer */}
-      {drawerOpen && inspectedMessage?.meta && (
+      {/* On-Demand Cited Passage Folio Drawer */}
+      {activeSource && (
         <div className="fixed inset-0 z-50 flex justify-end">
-          <div className="fixed inset-0 bg-black/50" onClick={() => setDrawerOpen(false)} />
-          <aside className="relative z-10 w-full max-w-md bg-panel border-l border-subtle h-full flex flex-col shadow-2xl enter-rise">
-            <div className="px-4 py-3 border-b border-subtle flex items-center justify-between">
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setDrawerTab("citations")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
-                    drawerTab === "citations" ? "bg-surface text-ink border border-strong" : "text-ink-secondary"
-                  }`}
-                >
-                  Sources ({inspectedMessage.meta.citations.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDrawerTab("trace")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
-                    drawerTab === "trace" ? "bg-surface text-ink border border-strong" : "text-ink-secondary"
-                  }`}
-                >
-                  Execution trace
-                </button>
-              </div>
+          <div className="fixed inset-0 bg-black/50" onClick={() => setActiveSource(null)} />
+          <aside className="relative z-10 w-full max-w-md bg-sidebar border-l border-subtle h-full flex flex-col shadow-2xl enter-rise">
+            <div className="h-14 px-5 border-b border-subtle flex items-center justify-between">
+              <span className="text-[14px] font-medium text-ink">Cited passages</span>
               <button
                 type="button"
-                onClick={() => setDrawerOpen(false)}
-                className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-hover"
-                aria-label="Close drawer"
+                onClick={() => setActiveSource(null)}
+                className="h-7 px-2.5 rounded-md text-[12px] text-ink-muted hover:text-ink hover:bg-card"
               >
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
+                Close
               </button>
             </div>
-
-            <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
-              {drawerTab === "citations" ? (
-                inspectedMessage.meta.citations.map((cit) => (
+            <div className="flex-1 overflow-y-auto p-5 space-y-3">
+              {activeSource.citations.map((cit) => {
+                const selected = cit.citation_id === activeSource.selectedId;
+                return (
                   <div
                     key={cit.chunk_id}
-                    className={`p-3.5 rounded-xl border space-y-2 ${
-                      highlightedCitationId === cit.citation_id
-                        ? "border-[var(--accent-border)] bg-surface"
-                        : "border-subtle bg-canvas"
+                    className={`p-4 rounded-[12px] border space-y-2 ${
+                      selected ? "border-strong bg-card" : "border-subtle bg-canvas"
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="tabular font-semibold text-accent">
-                            [{cit.citation_id}, p.{cit.page_number}]
-                          </span>
-                          <span className="font-medium text-ink truncate">{cit.document_name}</span>
-                        </div>
-                        <div className="text-[11px] text-ink-muted mt-0.5">
-                          {cit.collection} · {cit.section_title}
-                        </div>
-                      </div>
-                      <span className="tabular text-[11px] text-status-ok shrink-0">
-                        {cit.rerank_score.toFixed(3)}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[13px] font-medium text-ink truncate">
+                        {cit.document_name}
+                      </span>
+                      <span className="folio-tag shrink-0">
+                        <span className="folio-tag-dot" />
+                        p.{cit.page_number}
                       </span>
                     </div>
-                    <p className="text-ink-secondary leading-relaxed whitespace-pre-wrap">{cit.excerpt}</p>
-                    <div className="pt-1.5 border-t border-subtle flex justify-between tabular text-[10px] text-ink-muted">
-                      <span>Dense {cit.dense_score.toFixed(3)}</span>
-                      <span>BM25 {cit.bm25_score.toFixed(2)}</span>
-                      <span>RRF {cit.rrf_score.toFixed(4)}</span>
-                    </div>
+                    {cit.section_title && (
+                      <div className="text-[12px] text-ink-muted">{cit.section_title}</div>
+                    )}
+                    <p className="text-[13px] text-ink-secondary leading-relaxed whitespace-pre-wrap">
+                      {cit.excerpt}
+                    </p>
                   </div>
-                ))
-              ) : (
-                <div className="space-y-4">
-                  {inspectedMessage.meta.rewritten_query && (
-                    <div className="p-3.5 rounded-xl border border-subtle bg-canvas space-y-1.5">
-                      <div className="text-ink-muted font-medium">Resolved query</div>
-                      <div className="text-ink">{inspectedMessage.meta.rewritten_query}</div>
-                    </div>
-                  )}
-
-                  {inspectedMessage.meta.timings && (
-                    <div className="p-3.5 rounded-xl border border-subtle bg-canvas space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-ink-muted font-medium">Latency breakdown</span>
-                        <span className="tabular font-semibold text-ink">
-                          {inspectedMessage.meta.timings.total_ms.toFixed(1)} ms
-                        </span>
-                      </div>
-                      {(
-                        [
-                          { label: "Query rewrite", ms: inspectedMessage.meta.timings.query_rewrite_ms },
-                          { label: "Embedding", ms: inspectedMessage.meta.timings.embedding_ms },
-                          { label: "Hybrid retrieval", ms: inspectedMessage.meta.timings.retrieval_ms },
-                          { label: "Reranking", ms: inspectedMessage.meta.timings.reranking_ms },
-                          { label: "Compression", ms: inspectedMessage.meta.timings.compression_ms },
-                          { label: "MCP tools", ms: inspectedMessage.meta.timings.mcp_ms },
-                          { label: "LLM synthesis", ms: inspectedMessage.meta.timings.llm_ms },
-                        ] as const
-                      ).map((row) => (
-                        <div key={row.label} className="flex items-center justify-between text-[11px]">
-                          <span className="text-ink-secondary">{row.label}</span>
-                          <span className="tabular text-ink">{row.ms.toFixed(1)} ms</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+                );
+              })}
             </div>
           </aside>
         </div>

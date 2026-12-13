@@ -33,7 +33,7 @@ function SignupForm() {
       setError(err.message);
       return;
     }
-    setMessage("Check your email for the confirmation link.");
+    setMessage("Check your inbox for the confirmation link");
   }
 
   async function signInWithGoogle() {
@@ -51,48 +51,73 @@ function SignupForm() {
 
   return (
     <div className="min-h-screen bg-canvas text-ink grid grid-cols-1 lg:grid-cols-12">
-      <div className="hidden lg:flex lg:col-span-5 flex-col justify-between p-10 bg-panel border-r border-subtle">
-        <Link href="/" className="inline-flex items-center gap-2.5">
-          <AskitMark className="w-6 h-6" />
-          <span className="font-serif italic font-bold text-xl text-accent">Askit</span>
+      {/* Left Scene Pane */}
+      <div className="hidden lg:flex lg:col-span-6 relative overflow-hidden bg-sidebar border-r border-subtle p-10 flex-col justify-between">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/hero-scene.jpg"
+          alt=""
+          className="absolute inset-0 w-full h-full object-cover object-right opacity-85"
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "linear-gradient(90deg, #0f0f10 0%, rgba(15,15,16,0.25) 22%, rgba(15,15,16,0.08) 76%, #0f0f10 100%)",
+          }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "linear-gradient(180deg, rgba(15,15,16,0.82) 0%, rgba(15,15,16,0.12) 45%, rgba(15,15,16,0.92) 100%)",
+          }}
+        />
+
+        <Link href="/" className="relative z-10 inline-flex items-center gap-2.5 text-ink">
+          <AskitMark className="w-5 h-5" />
+          <span className="text-[17px] font-medium tracking-tight">Askit</span>
         </Link>
 
-        <div className="space-y-3 max-w-sm">
-          <h2 className="font-serif italic text-3xl font-bold text-ink leading-snug">
-            Start asking. Start learning.
-          </h2>
-          <p className="text-sm text-ink-secondary leading-relaxed">
-            Upload your documents, connect MCP servers, and get grounded answers in seconds.
+        <div className="relative z-10 max-w-md space-y-2">
+          <p className="text-[22px] font-normal tracking-[-0.02em] text-ink leading-snug">
+            Upload your files, connect your tools and verify every claim by page
           </p>
         </div>
-
-        <div className="tabular text-xs text-ink-muted">Hybrid RAG · Official MCP SDK</div>
       </div>
 
-      <div className="lg:col-span-7 flex items-center justify-center p-6 sm:p-10">
-        <div className="w-full max-w-sm space-y-6">
-          <Link href="/" className="lg:hidden inline-flex items-center gap-2 mb-2">
+      {/* Right Form Pane */}
+      <div className="lg:col-span-6 flex items-center justify-center p-6 sm:p-12">
+        <div className="w-full max-w-[360px] space-y-6">
+          <Link href="/" className="lg:hidden inline-flex items-center gap-2.5 text-ink mb-2">
             <AskitMark className="w-5 h-5" />
-            <span className="font-serif italic font-bold text-lg text-accent">Askit</span>
+            <span className="text-[16px] font-medium">Askit</span>
           </Link>
 
-          <div>
-            <h1 className="font-serif italic text-3xl font-bold text-ink">Create account</h1>
-            <p className="text-sm text-ink-secondary mt-1">Get started with Askit in seconds.</p>
+          <div className="space-y-1.5">
+            <h1 className="text-[26px] font-normal tracking-[-0.02em] text-ink">Create your account</h1>
+            <p className="text-[14px] text-ink-secondary">
+              Start indexing documents and connecting MCP tools
+            </p>
           </div>
 
           {error && (
-            <div role="alert" className="p-3 rounded-xl border border-[var(--status-err)] bg-[var(--status-err-tint)] text-status-err text-xs">
+            <div role="alert" className="px-3.5 py-2.5 rounded-[9px] border border-subtle bg-card text-[13px] text-status-err">
               {error}
             </div>
           )}
           {message && (
-            <div role="status" className="p-3 rounded-xl border border-[var(--status-ok)] bg-[var(--status-ok-tint)] text-status-ok text-xs">
+            <div role="status" className="px-3.5 py-2.5 rounded-[9px] border border-subtle bg-card text-[13px] text-status-ok">
               {message}
             </div>
           )}
 
-          <button type="button" onClick={signInWithGoogle} disabled={loading} className="btn-secondary w-full py-2.5 rounded-xl">
+          <button
+            type="button"
+            onClick={signInWithGoogle}
+            disabled={loading}
+            className="btn-secondary w-full h-10"
+          >
             <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
               <path fill="currentColor" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
               <path fill="currentColor" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
@@ -106,14 +131,14 @@ function SignupForm() {
             <div className="absolute inset-0 flex items-center">
               <div className="w-full border-t border-subtle" />
             </div>
-            <div className="relative flex justify-center text-xs">
-              <span className="bg-canvas px-3 text-ink-muted">or with email</span>
+            <div className="relative flex justify-center text-[12px]">
+              <span className="bg-canvas px-3 text-ink-muted">or email</span>
             </div>
           </div>
 
           <form onSubmit={signUpWithEmail} className="space-y-4">
             <div>
-              <label htmlFor="signup-email" className="block text-xs font-medium text-ink-secondary mb-1.5">
+              <label htmlFor="signup-email" className="block text-[13px] text-ink-secondary mb-1.5">
                 Email
               </label>
               <input
@@ -121,13 +146,13 @@ function SignupForm() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="field-input py-2.5 rounded-xl"
-                placeholder="you@example.com"
+                className="field-input h-10"
+                placeholder="name@company.com"
                 required
               />
             </div>
             <div>
-              <label htmlFor="signup-password" className="block text-xs font-medium text-ink-secondary mb-1.5">
+              <label htmlFor="signup-password" className="block text-[13px] text-ink-secondary mb-1.5">
                 Password
               </label>
               <input
@@ -135,20 +160,20 @@ function SignupForm() {
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="field-input py-2.5 rounded-xl"
-                placeholder="At least 6 characters"
+                className="field-input h-10"
+                placeholder="Minimum 6 characters"
                 required
                 minLength={6}
               />
             </div>
-            <button type="submit" disabled={loading} className="btn-primary w-full py-2.5 rounded-xl">
+            <button type="submit" disabled={loading} className="btn-primary w-full h-10">
               {loading ? "Creating account..." : "Create account"}
             </button>
           </form>
 
-          <p className="text-center text-xs text-ink-secondary">
+          <p className="text-center text-[13px] text-ink-secondary">
             Already have an account?{" "}
-            <Link href="/login" className="text-accent hover:underline">
+            <Link href="/login" className="text-ink hover:underline underline-offset-4">
               Log in
             </Link>
           </p>
@@ -160,7 +185,7 @@ function SignupForm() {
 
 export default function SignupPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-canvas flex items-center justify-center text-sm text-ink-muted">Loading...</div>}>
+    <Suspense fallback={<div className="min-h-screen bg-canvas" />}>
       <SignupForm />
     </Suspense>
   );
