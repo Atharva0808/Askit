@@ -4,33 +4,24 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
+import {
+  IconAsk,
+  IconCorpus,
+  IconEval,
+  IconMCP,
+  IconObservability,
+} from "@/components/brand";
 
-const ROUTE_TITLES: Record<string, { title: string; subtitle: string }> = {
-  "/app": {
-    title: "Ask corpus",
-    subtitle: "Hybrid pgvector + BM25 retrieval with page-cited streaming synthesis",
-  },
-  "/app/documents": {
-    title: "Corpus & ingestion",
-    subtitle: "Multi-format OCR parsing, 5-mode chunking, SHA-256 deduplication & versioning",
-  },
-  "/app/mcp": {
-    title: "Model Context Protocol hub",
-    subtitle: "Official Python MCP Server primitives & external MCP Client orchestrator",
-  },
-  "/app/eval": {
-    title: "RAG evaluation & benchmarks",
-    subtitle: "Quantitative IR & Ragas metrics across Precision@K, NDCG@K, and Faithfulness",
-  },
-  "/app/observability": {
-    title: "Observability & security",
-    subtitle: "OpenTelemetry traces, Redis cache telemetry, and prompt-injection audit log",
-  },
-};
+const NAV_LINKS = [
+  { href: "/app", label: "Chat", Icon: IconAsk },
+  { href: "/app/documents", label: "Documents", Icon: IconCorpus },
+  { href: "/app/mcp", label: "MCP", Icon: IconMCP },
+  { href: "/app/eval", label: "Evaluate", Icon: IconEval },
+  { href: "/app/observability", label: "Insights", Icon: IconObservability },
+];
 
 export function AppHeader({ user }: { user: User }) {
   const pathname = usePathname();
-  const [engineOnline, setEngineOnline] = useState<boolean | null>(null);
   const [modelName, setModelName] = useState("GPT-OSS 120B");
 
   useEffect(() => {
@@ -38,58 +29,52 @@ export function AppHeader({ user }: { user: User }) {
     fetch("/api/engine/health")
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (!active) return;
-        if (data && data.status === "ok") {
-          setEngineOnline(true);
-          if (data.providers?.groq_model) {
-            const raw = String(data.providers.groq_model);
-            setModelName(raw.includes("gpt-oss-120b") ? "GPT-OSS 120B" : raw);
-          }
-        } else {
-          setEngineOnline(false);
-        }
+        if (!active || !data?.providers?.groq_model) return;
+        const raw = String(data.providers.groq_model);
+        setModelName(raw.includes("gpt-oss-120b") ? "GPT-OSS 120B" : raw);
       })
-      .catch(() => {
-        if (active) setEngineOnline(false);
-      });
+      .catch(() => {});
     return () => {
       active = false;
     };
-  }, [pathname]);
+  }, []);
 
-  const meta = ROUTE_TITLES[pathname] ?? ROUTE_TITLES["/app"];
+  const firstName = user.user_metadata?.full_name?.split(" ")[0];
 
   return (
-    <header className="h-13 shrink-0 border-b border-subtle bg-panel px-4 sm:px-6 flex items-center justify-between gap-4">
-      <div className="min-w-0 pl-9 lg:pl-0 py-2.5">
-        <div className="flex items-center gap-3">
-          <h1 className="text-sm font-semibold text-ink tracking-tight truncate">{meta.title}</h1>
-          <span className="hidden md:inline text-xs text-ink-muted truncate">{meta.subtitle}</span>
+    <div className="pointer-events-none absolute top-3 sm:top-4 left-1/2 -translate-x-1/2 z-30 w-full max-w-3xl px-3 sm:px-4">
+      <header className="pointer-events-auto h-11 rounded-2xl border border-subtle bg-[#0f0f12]/90 backdrop-blur-md px-3 sm:px-4 flex items-center justify-between gap-2 shadow-lg">
+        <div className="flex items-center gap-2.5 min-w-0 pl-8 lg:pl-0">
+          <span className="text-xs sm:text-sm font-semibold text-ink tracking-tight truncate">
+            {firstName ? `Hi, ${firstName}` : "Askit"}
+          </span>
+          <span className="hidden md:inline-flex items-center px-2 py-0.5 rounded-md bg-surface border border-subtle text-[11px] font-mono text-ink-secondary shrink-0">
+            {modelName}
+          </span>
         </div>
-      </div>
 
-      <div className="flex items-center gap-2.5 shrink-0">
-        <span
-          className={`tabular text-[11px] px-2.5 py-1 rounded border ${
-            engineOnline === false
-              ? "border-[var(--status-err)] bg-[var(--status-err-tint)] text-status-err"
-              : "border-subtle bg-surface text-ink-secondary"
-          }`}
-          title={
-            engineOnline === false
-              ? "Start FastAPI engine on port 8000"
-              : `Signed in as ${user.email ?? "workspace"}`
-          }
-        >
-          {engineOnline === false ? "FastAPI offline" : `FastAPI · ${modelName}`}
-        </span>
-
-        {pathname !== "/app/documents" && (
-          <Link href="/app/documents" className="btn-secondary py-1.5 px-3 text-xs hidden sm:inline-flex">
-            Ingest files
-          </Link>
-        )}
-      </div>
-    </header>
+        <nav className="flex items-center gap-0.5 sm:gap-1 shrink-0" aria-label="Primary navigation">
+          {NAV_LINKS.map(({ href, label, Icon }) => {
+            const active = pathname === href;
+            return (
+              <Link
+                key={href}
+                href={href}
+                prefetch={true}
+                title={label}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors ${
+                  active
+                    ? "bg-white/[0.09] text-ink border border-white/[0.12]"
+                    : "text-ink-secondary hover:text-ink hover:bg-white/[0.04] border border-transparent"
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? "text-accent" : ""}`} />
+                <span className="hidden sm:inline">{label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      </header>
+    </div>
   );
 }

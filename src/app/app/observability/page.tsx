@@ -12,20 +12,15 @@ type TelemetryData = {
     avg_mcp_execution_ms: number;
     avg_ingestion_processing_ms: number;
     total_tokens_consumed: number;
-    prompt_tokens_consumed: number;
-    completion_tokens_consumed: number;
     failed_requests: number;
     total_requests: number;
     cache_hit_rate: number;
   };
   infrastructure: {
     database: string;
-    pgvector_native: boolean;
-    cache: { backend: string; redis_connected: boolean; hits: number; misses: number; hit_rate: number };
+    cache: { backend: string };
     celery_worker_broker: string;
-    opentelemetry: string;
     langfuse: string;
-    structured_logging: string;
   };
   traces: Array<{
     id: string;
@@ -34,22 +29,13 @@ type TelemetryData = {
     status: string;
     query_text: string;
     total_ms: number;
-    embedding_ms: number;
-    retrieval_ms: number;
-    reranking_ms: number;
-    llm_ms: number;
-    mcp_ms: number;
-    ingestion_ms: number;
     total_tokens: number;
     cache_hit: boolean;
     abstained: boolean;
-    error_detail?: string | null;
-    created_at: string;
   }>;
   security_events: Array<{
     id: string;
     category: string;
-    severity: string;
     action_taken: string;
     summary: string;
     created_at: string;
@@ -58,183 +44,154 @@ type TelemetryData = {
 
 export default function ObservabilityPage() {
   const [data, setData] = useState<TelemetryData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"traces" | "security">("traces");
+  const [offline, setOffline] = useState(false);
+  const [tab, setTab] = useState<"traces" | "security">("traces");
 
-  const fetchDashboard = useCallback(async () => {
+  const load = useCallback(async () => {
     try {
       const res = await fetch("/api/engine/observability/dashboard");
       if (res.ok) {
         setData(await res.json());
+        setOffline(false);
+      } else {
+        setOffline(true);
       }
     } catch {
-      /* ignore */
-    } finally {
-      setLoading(false);
+      setOffline(true);
     }
   }, []);
 
   useEffect(() => {
-    void fetchDashboard();
-  }, [fetchDashboard]);
+    void load();
+  }, [load]);
 
   const k = data?.kpis;
 
   return (
-    <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-6">
-      {/* Infrastructure & Exporter Status Strip */}
-      <section className="rounded-lg border border-subtle bg-panel p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex flex-wrap items-center gap-4">
-          <div>
-            <span className="text-ink-muted mr-1.5">Vector store:</span>
-            <span className="tabular text-ink font-medium">{data?.infrastructure.database ?? "—"}</span>
-          </div>
-          <div>
-            <span className="text-ink-muted mr-1.5">Cache:</span>
-            <span className="tabular text-ink font-medium">{data?.infrastructure.cache.backend ?? "—"}</span>
-          </div>
-          <div>
-            <span className="text-ink-muted mr-1.5">Workers:</span>
-            <span className="tabular text-ink font-medium">{data?.infrastructure.celery_worker_broker ?? "—"}</span>
-          </div>
-          <div>
-            <span className="text-ink-muted mr-1.5">Tracing:</span>
-            <span className="tabular text-status-ok font-medium">
-              OpenTelemetry + {data?.infrastructure.langfuse ?? "ledger"}
-            </span>
-          </div>
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-24 pb-16 space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">Insights &amp; Security</h1>
+          <p className="text-sm text-ink-secondary mt-1">
+            OpenTelemetry latencies, token consumption, cache efficiency, and security guardrails.
+          </p>
         </div>
-        <button type="button" onClick={fetchDashboard} className="btn-secondary py-1 px-3 text-xs">
-          Refresh telemetry
+        <button type="button" onClick={load} className="btn-secondary text-xs py-1.5 px-3 rounded-xl">
+          Refresh
         </button>
-      </section>
+      </div>
 
-      {/* 10 Tracked Performance & Reliability KPIs */}
-      <section className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      {offline && (
+        <div className="p-3.5 rounded-xl border border-[var(--status-warn)] bg-[var(--status-warn-tint)] text-status-warn text-xs">
+          Python FastAPI backend is not reachable on <code className="tabular">BACKEND_URL</code>. Start uvicorn or configure <code className="tabular">BACKEND_URL</code> in your environment.
+        </div>
+      )}
+
+      {/* 10 Tracked KPIs */}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         {[
-          { label: "Query processing", value: `${(k?.avg_query_processing_ms ?? 0).toFixed(1)} ms` },
-          { label: "Retrieval latency", value: `${(k?.avg_retrieval_latency_ms ?? 0).toFixed(1)} ms` },
-          { label: "Embedding latency", value: `${(k?.avg_embedding_latency_ms ?? 0).toFixed(1)} ms` },
-          { label: "Reranking latency", value: `${(k?.avg_reranking_latency_ms ?? 0).toFixed(1)} ms` },
-          { label: "LLM response", value: `${(k?.avg_llm_response_ms ?? 0).toFixed(1)} ms` },
-          { label: "MCP tool execution", value: `${(k?.avg_mcp_execution_ms ?? 0).toFixed(1)} ms` },
-          { label: "Ingestion processing", value: `${(k?.avg_ingestion_processing_ms ?? 0).toFixed(1)} ms` },
-          { label: "Token consumption", value: `${k?.total_tokens_consumed ?? 0} tok` },
-          { label: "Cache hit rate", value: `${((k?.cache_hit_rate ?? 0) * 100).toFixed(1)}%` },
-          { label: "Failed requests", value: `${k?.failed_requests ?? 0} / ${k?.total_requests ?? 0}` },
-        ].map((metric) => (
-          <div key={metric.label} className="rounded-lg border border-subtle bg-panel p-3.5 space-y-1">
-            <div className="text-xs text-ink-secondary">{metric.label}</div>
-            <div className="tabular text-base font-semibold text-ink">{loading ? "..." : metric.value}</div>
+          { label: "Query avg", value: `${(k?.avg_query_processing_ms ?? 0).toFixed(0)} ms` },
+          { label: "Retrieval", value: `${(k?.avg_retrieval_latency_ms ?? 0).toFixed(0)} ms` },
+          { label: "Embedding", value: `${(k?.avg_embedding_latency_ms ?? 0).toFixed(0)} ms` },
+          { label: "Reranking", value: `${(k?.avg_reranking_latency_ms ?? 0).toFixed(0)} ms` },
+          { label: "LLM", value: `${(k?.avg_llm_response_ms ?? 0).toFixed(0)} ms` },
+          { label: "MCP tools", value: `${(k?.avg_mcp_execution_ms ?? 0).toFixed(0)} ms` },
+          { label: "Ingestion", value: `${(k?.avg_ingestion_processing_ms ?? 0).toFixed(0)} ms` },
+          { label: "Tokens", value: `${k?.total_tokens_consumed ?? 0}` },
+          { label: "Cache hit", value: `${((k?.cache_hit_rate ?? 0) * 100).toFixed(0)}%` },
+          { label: "Failures", value: `${k?.failed_requests ?? 0}/${k?.total_requests ?? 0}` },
+        ].map((item) => (
+          <div key={item.label} className="rounded-2xl border border-subtle bg-panel p-3.5 space-y-1">
+            <div className="text-[11px] text-ink-muted">{item.label}</div>
+            <div className="tabular text-base font-semibold text-ink">{item.value}</div>
           </div>
         ))}
-      </section>
+      </div>
 
-      {/* Tabbed Trace Waterfall & Security Audit Ledger */}
-      <section className="rounded-lg border border-subtle bg-panel overflow-hidden">
-        <div className="px-4 py-2.5 border-b border-subtle bg-surface flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setActiveTab("traces")}
-              className={`px-3 py-1 rounded text-xs font-medium transition-colors ${
-                activeTab === "traces"
-                  ? "bg-canvas text-ink border border-strong"
-                  : "text-ink-secondary hover:text-ink"
-              }`}
-            >
-              OpenTelemetry traces ({data?.traces.length ?? 0})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("security")}
-              className={`px-3 py-1 rounded text-xs font-medium transition-colors ${
-                activeTab === "security"
-                  ? "bg-canvas text-ink border border-strong"
-                  : "text-ink-secondary hover:text-ink"
-              }`}
-            >
-              Security guardrail events ({data?.security_events.length ?? 0})
-            </button>
-          </div>
-          <span className="tabular text-[11px] text-ink-muted">structlog JSON</span>
+      {/* Infrastructure Summary Pills */}
+      {data?.infrastructure && (
+        <div className="flex flex-wrap gap-2 text-[11px] tabular text-ink-secondary">
+          <span className="px-2.5 py-1 rounded-full border border-subtle bg-panel">
+            DB: {data.infrastructure.database}
+          </span>
+          <span className="px-2.5 py-1 rounded-full border border-subtle bg-panel">
+            Cache: {data.infrastructure.cache.backend}
+          </span>
+          <span className="px-2.5 py-1 rounded-full border border-subtle bg-panel">
+            Workers: {data.infrastructure.celery_worker_broker}
+          </span>
+          <span className="px-2.5 py-1 rounded-full border border-subtle bg-panel">
+            Tracing: OpenTelemetry + {data.infrastructure.langfuse}
+          </span>
+        </div>
+      )}
+
+      {/* Traces & Security Events */}
+      <section className="rounded-2xl border border-subtle bg-panel overflow-hidden">
+        <div className="px-4 py-2.5 border-b border-subtle flex items-center gap-1.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setTab("traces")}
+            className={`px-3 py-1.5 rounded-lg font-medium ${
+              tab === "traces" ? "bg-surface text-ink border border-strong" : "text-ink-secondary"
+            }`}
+          >
+            Traces ({data?.traces.length ?? 0})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("security")}
+            className={`px-3 py-1.5 rounded-lg font-medium ${
+              tab === "security" ? "bg-surface text-ink border border-strong" : "text-ink-secondary"
+            }`}
+          >
+            Security events ({data?.security_events.length ?? 0})
+          </button>
         </div>
 
-        {activeTab === "traces" ? (
+        {tab === "traces" ? (
           !data?.traces.length ? (
-            <div className="p-8 text-center text-xs text-ink-muted">
-              No execution spans recorded yet. Ingest a document, run a query, or execute an MCP tool.
-            </div>
+            <div className="p-8 text-center text-xs text-ink-muted">No traces recorded yet.</div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-subtle bg-surface text-ink-secondary">
-                    <th className="py-2.5 px-3 font-medium">Trace ID</th>
-                    <th className="py-2.5 px-3 font-medium">Operation</th>
-                    <th className="py-2.5 px-3 font-medium">Input / Target</th>
-                    <th className="py-2.5 px-3 font-medium">Embed</th>
-                    <th className="py-2.5 px-3 font-medium">Retrieve</th>
-                    <th className="py-2.5 px-3 font-medium">Rerank</th>
-                    <th className="py-2.5 px-3 font-medium">LLM / MCP</th>
-                    <th className="py-2.5 px-3 font-medium">Total</th>
-                    <th className="py-2.5 px-3 font-medium">Tokens</th>
-                    <th className="py-2.5 px-3 font-medium">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-subtle tabular">
-                  {data.traces.map((t) => (
-                    <tr key={t.id} className="hover:bg-hover">
-                      <td className="py-2 px-3 text-[11px] text-ink-muted">#{t.trace_id.slice(0, 8)}</td>
-                      <td className="py-2 px-3 font-sans text-ink">{t.operation}</td>
-                      <td className="py-2 px-3 font-sans text-ink-secondary max-w-[240px] truncate">
-                        {t.query_text || "—"}
-                      </td>
-                      <td className="py-2 px-3 text-[11px] text-ink-secondary">{t.embedding_ms.toFixed(1)}ms</td>
-                      <td className="py-2 px-3 text-[11px] text-ink-secondary">{t.retrieval_ms.toFixed(1)}ms</td>
-                      <td className="py-2 px-3 text-[11px] text-ink-secondary">{t.reranking_ms.toFixed(1)}ms</td>
-                      <td className="py-2 px-3 text-[11px] text-ink-secondary">
-                        {(t.llm_ms || t.mcp_ms).toFixed(1)}ms
-                      </td>
-                      <td className="py-2 px-3 text-[11px] font-semibold text-ink">{t.total_ms.toFixed(1)}ms</td>
-                      <td className="py-2 px-3 text-[11px] text-ink-secondary">{t.total_tokens}</td>
-                      <td className="py-2 px-3">
-                        <span
-                          className={`text-[11px] px-2 py-0.5 rounded font-sans ${
-                            t.status === "ok"
-                              ? "bg-[var(--status-ok-tint)] text-status-ok"
-                              : "bg-[var(--status-err-tint)] text-status-err"
-                          }`}
-                        >
-                          {t.cache_hit ? "cache hit" : t.abstained ? "abstained" : t.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="divide-y divide-subtle text-xs">
+              {data.traces.map((t) => (
+                <div key={t.id} className="px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-ink">{t.operation}</span>
+                      <span className="tabular text-[11px] text-ink-muted">#{t.trace_id.slice(0, 8)}</span>
+                    </div>
+                    <div className="text-ink-secondary truncate mt-0.5">{t.query_text || "—"}</div>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0 tabular text-[11px]">
+                    <span className="text-ink-secondary">{t.total_ms.toFixed(0)} ms</span>
+                    <span
+                      className={`font-sans px-2 py-0.5 rounded-full ${
+                        t.status === "ok"
+                          ? "bg-[var(--status-ok-tint)] text-status-ok"
+                          : "bg-[var(--status-err-tint)] text-status-err"
+                      }`}
+                    >
+                      {t.cache_hit ? "cache" : t.abstained ? "abstained" : t.status}
+                    </span>
+                  </div>
+                </div>
+              ))}
             </div>
           )
         ) : !data?.security_events.length ? (
-          <div className="p-8 text-center text-xs text-ink-muted">
-            Zero security violations detected across document uploads, retrieved excerpts, and MCP calls.
-          </div>
+          <div className="p-8 text-center text-xs text-ink-muted">No security violations detected.</div>
         ) : (
-          <div className="divide-y divide-subtle">
+          <div className="divide-y divide-subtle text-xs">
             {data.security_events.map((ev) => (
-              <div key={ev.id} className="p-4 flex items-start justify-between gap-4 text-xs">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded bg-[var(--status-err-tint)] text-status-err font-medium">
-                      {ev.category}
-                    </span>
-                    <span className="tabular text-ink-muted">{ev.action_taken}</span>
-                  </div>
-                  <p className="text-ink">{ev.summary}</p>
+              <div key={ev.id} className="p-4 space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--status-err-tint)] text-status-err font-medium">
+                    {ev.category}
+                  </span>
+                  <span className="tabular text-ink-muted">{ev.action_taken}</span>
                 </div>
-                <span className="tabular text-[11px] text-ink-muted shrink-0">
-                  {ev.created_at ? new Date(ev.created_at).toLocaleTimeString() : ""}
-                </span>
+                <p className="text-ink-secondary">{ev.summary}</p>
               </div>
             ))}
           </div>

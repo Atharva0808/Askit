@@ -1,10 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MarkdownRenderer } from "./markdown-renderer";
-import { AskitMark, IconCorpus, IconShield } from "./brand";
+import { AskitMark, IconCorpus, IconMCP, IconShield } from "./brand";
 
 type Citation = {
   citation_id: number;
@@ -56,10 +55,23 @@ type ThreadMessage = {
 
 type CollectionItem = { name: string; document_count: number; chunk_count: number };
 
-const STARTER_QUERIES = [
-  "Summarize the core technical claims across my indexed documents with page citations.",
-  "Compare key architectural or quantitative figures across collections and flag any gaps.",
-  "Extract structured specifications and cite exact page numbers for every figure.",
+const STARTER_PROMPTS = [
+  {
+    label: "Summarize my documents",
+    prompt: "Summarize the core findings across my indexed documents with page citations.",
+  },
+  {
+    label: "Compare key details",
+    prompt: "Compare important facts and numbers across my documents and highlight any gaps.",
+  },
+  {
+    label: "Extract cited specs",
+    prompt: "Extract key specifications from my knowledge base with exact page references.",
+  },
+  {
+    label: "Check MCP tools",
+    prompt: "List my indexed collections and summarize what knowledge is currently available.",
+  },
 ];
 
 export function Chat({ initialChatId }: { initialChatId: string | null }) {
@@ -72,7 +84,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
   const [loadingThread, setLoadingThread] = useState(Boolean(initialChatId));
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Corpus collections & retrieval configuration
+  // Retrieval options (tucked inside a clean popover in the composer)
   const [collections, setCollections] = useState<CollectionItem[]>([]);
   const [selectedCollection, setSelectedCollection] = useState("all");
   const [retrievalMode, setRetrievalMode] = useState<"hybrid" | "dense" | "bm25">("hybrid");
@@ -82,10 +94,11 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
   const [enableCompression, setEnableCompression] = useState(true);
   const [enableMcpTools, setEnableMcpTools] = useState(true);
   const [strictAbstention, setStrictAbstention] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
-  // Right-hand Evidence & Trace Inspector state
-  const [inspectorOpen, setInspectorOpen] = useState(true);
-  const [inspectorTab, setInspectorTab] = useState<"citations" | "trace">("citations");
+  // On-demand slide-over Evidence & Trace drawer (closed by default)
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<"citations" | "trace">("citations");
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null);
   const [highlightedCitationId, setHighlightedCitationId] = useState<number | null>(null);
   const [quickIngesting, setQuickIngesting] = useState(false);
@@ -94,6 +107,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const quickFileRef = useRef<HTMLInputElement>(null);
+  const settingsRef = useRef<HTMLDivElement>(null);
 
   const loadCollections = useCallback(() => {
     fetch("/api/engine/collections")
@@ -112,6 +126,18 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
     chatIdRef.current = chatId;
   }, [chatId]);
 
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (settingsRef.current && !settingsRef.current.contains(e.target as Node)) {
+        setSettingsOpen(false);
+      }
+    }
+    if (settingsOpen) {
+      document.addEventListener("mousedown", handleOutside);
+      return () => document.removeEventListener("mousedown", handleOutside);
+    }
+  }, [settingsOpen]);
+
   const resetThread = useCallback(() => {
     abortRef.current?.abort();
     setIsStreaming(false);
@@ -121,6 +147,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
     setChatId(null);
     chatIdRef.current = null;
     setSelectedMessageId(null);
+    setDrawerOpen(false);
     setLoadingThread(false);
   }, []);
 
@@ -190,7 +217,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
       setQuickNotice(
         data.duplicate
           ? data.message
-          : `Indexed "${file.name}" (v${data.version} · ${data.chunk_count} chunks). Ready for grounded queries.`
+          : `Added "${file.name}" (${data.chunk_count} chunks indexed).`
       );
       loadCollections();
     } catch (err) {
@@ -206,9 +233,9 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
 
     setErrorMsg(null);
     setQuickNotice(null);
+    setSettingsOpen(false);
     setInput("");
 
-    // Create thread in Supabase if available
     if (!chatIdRef.current) {
       try {
         const res = await fetch("/api/chats", {
@@ -283,7 +310,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
 
       if (!res.ok || !res.body) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || errData.error || `Engine error (${res.status})`);
+        throw new Error(errData.detail || errData.error || `Server error (${res.status})`);
       }
 
       const reader = res.body.getReader();
@@ -354,7 +381,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
               );
             }
           } catch {
-            /* ignore partial line */
+            /* ignore partial chunk */
           }
         }
       }
@@ -380,184 +407,57 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
   }
 
   const totalIndexedDocs = collections.reduce((acc, c) => acc + c.document_count, 0);
-  const totalIndexedChunks = collections.reduce((acc, c) => acc + c.chunk_count, 0);
-
   const inspectedMessage =
     messages.find((m) => m.id === selectedMessageId && m.role === "assistant") ??
     [...messages].reverse().find((m) => m.role === "assistant");
 
   return (
-    <div className="h-full flex overflow-hidden bg-canvas">
-      {/* Main Query & Cited Conversation Pane */}
-      <div className="flex-1 flex flex-col min-w-0 h-full">
-        {/* Retrieval Parameter Strip */}
-        <div className="shrink-0 px-4 sm:px-6 py-2.5 border-b border-subtle bg-panel flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-1.5 text-ink-secondary">
-              <span>Collection:</span>
-              <select
-                value={selectedCollection}
-                onChange={(e) => setSelectedCollection(e.target.value)}
-                className="bg-surface border border-subtle rounded px-2 py-1 text-xs text-ink focus:border-accent outline-none"
-              >
-                <option value="all">All collections ({totalIndexedDocs} docs)</option>
-                {collections
-                  .filter((c) => c.document_count > 0 || c.name === "default")
-                  .map((c) => (
-                    <option key={c.name} value={c.name}>
-                      {c.name} ({c.document_count} docs · {c.chunk_count} chunks)
-                    </option>
-                  ))}
-              </select>
-            </label>
-
-            <div className="inline-flex rounded border border-subtle bg-surface p-0.5" role="group" aria-label="Retrieval mode">
-              {(
-                [
-                  { id: "hybrid", label: "Hybrid RRF" },
-                  { id: "dense", label: "Dense vector" },
-                  { id: "bm25", label: "BM25 keyword" },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setRetrievalMode(m.id)}
-                  className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                    retrievalMode === m.id ? "bg-canvas text-ink border border-strong" : "text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+    <div className="h-full flex flex-col bg-canvas relative overflow-hidden">
+      {/* Main Conversation Stream */}
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-20 sm:pt-24 pb-36">
+        <div className="max-w-3xl mx-auto w-full min-h-full flex flex-col">
+          {loadingThread ? (
+            <div className="space-y-4 py-12">
+              <div className="h-4 w-44 bg-surface rounded-lg animate-pulse" />
+              <div className="h-24 w-full bg-panel border border-subtle rounded-2xl animate-pulse" />
             </div>
+          ) : messages.length === 0 ? (
+            <div className="flex-1 flex flex-col items-center justify-center text-center py-8">
+              <AskitMark className="w-12 h-12 sm:w-14 sm:h-14 mb-5" />
+              <h1 className="text-2xl sm:text-4xl font-semibold tracking-tight text-ink mb-2.5">
+                How can I help you today?
+              </h1>
+              <p className="text-sm text-ink-secondary max-w-md mb-8 leading-relaxed">
+                Ask questions grounded in your indexed documents and connected MCP servers with page-level citations.
+              </p>
 
-            <label className="hidden xl:inline-flex items-center gap-1.5 text-ink-secondary">
-              <span>Top-K:</span>
-              <select
-                value={topK}
-                onChange={(e) => setTopK(Number(e.target.value))}
-                className="tabular bg-surface border border-subtle rounded px-2 py-1 text-xs text-ink outline-none"
-              >
-                {[3, 5, 6, 8, 10].map((k) => (
-                  <option key={k} value={k}>
-                    {k}
-                  </option>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-lg">
+                {STARTER_PROMPTS.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => submitQuery(item.prompt)}
+                    className="px-4 py-3.5 rounded-2xl border border-subtle bg-panel hover:bg-surface hover:border-strong text-left transition-colors"
+                  >
+                    <div className="text-xs font-medium text-ink">{item.label}</div>
+                    <div className="text-[11px] text-ink-muted mt-0.5 line-clamp-1">{item.prompt}</div>
+                  </button>
                 ))}
-              </select>
-            </label>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            {(
-              [
-                { label: "Multi-query", active: enableMultiQuery, toggle: () => setEnableMultiQuery(!enableMultiQuery) },
-                { label: "Rerank", active: enableRerank, toggle: () => setEnableRerank(!enableRerank) },
-                { label: "Compress", active: enableCompression, toggle: () => setEnableCompression(!enableCompression) },
-                { label: "MCP", active: enableMcpTools, toggle: () => setEnableMcpTools(!enableMcpTools) },
-                { label: "Strict abstain", active: strictAbstention, toggle: () => setStrictAbstention(!strictAbstention) },
-              ] as const
-            ).map((pill) => (
-              <button
-                key={pill.label}
-                type="button"
-                onClick={pill.toggle}
-                className={`hidden md:inline-flex px-2 py-1 rounded border text-[11px] font-medium transition-colors ${
-                  pill.active
-                    ? "border-[var(--accent-border)] bg-accent-tint text-accent"
-                    : "border-subtle bg-surface text-ink-muted hover:text-ink"
-                }`}
-              >
-                {pill.label}
-              </button>
-            ))}
-
-            <button
-              type="button"
-              onClick={() => setInspectorOpen(!inspectorOpen)}
-              className={`px-2.5 py-1 rounded border text-xs font-medium transition-colors ${
-                inspectorOpen
-                  ? "border-strong bg-surface text-ink"
-                  : "border-subtle bg-canvas text-ink-secondary hover:text-ink"
-              }`}
-            >
-              {inspectorOpen ? "Hide inspector" : "Evidence & trace"}
-            </button>
-          </div>
-        </div>
-
-        {/* Conversation Body */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
-          <div className="max-w-3xl mx-auto space-y-6">
-            {loadingThread ? (
-              <div className="space-y-4 py-8">
-                <div className="h-4 w-48 bg-surface rounded animate-pulse" />
-                <div className="h-24 w-full bg-panel border border-subtle rounded animate-pulse" />
               </div>
-            ) : messages.length === 0 ? (
-              <div className="py-8 sm:py-12 space-y-8">
-                <div className="space-y-3">
-                  <div className="inline-flex items-center gap-2 text-xs text-ink-secondary">
-                    <AskitMark className="w-5 h-5" />
-                    <span className="tabular">
-                      {totalIndexedDocs} indexed documents · {totalIndexedChunks} searchable chunks
-                    </span>
-                  </div>
-                  <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-ink">
-                    Query your corpus with verifiable page citations.
-                  </h2>
-                  <p className="text-sm text-ink-secondary max-w-xl leading-relaxed">
-                    Every answer retrieves dense pgvector and stemmed Okapi BM25 candidates, reranks spans with Cross-Encoder scoring, sandboxes excerpts against prompt injection, and abstains when evidence is absent.
-                  </p>
-                </div>
 
-                {totalIndexedDocs === 0 && (
-                  <div className="p-4 rounded-lg border border-strong bg-panel flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <p className="text-sm font-medium text-ink">Your corpus is currently empty</p>
-                      <p className="text-xs text-ink-secondary">
-                        Upload a PDF, DOCX, Markdown, TXT, or CSV file here or configure advanced chunking in Corpus &amp; ingestion.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => quickFileRef.current?.click()}
-                        disabled={quickIngesting}
-                        className="btn-primary text-xs py-2"
-                      >
-                        {quickIngesting ? "Indexing..." : "Upload document"}
-                      </button>
-                      <Link href="/app/documents" className="btn-secondary text-xs py-2">
-                        Open studio
-                      </Link>
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-2">
-                  <p className="text-xs font-medium text-ink-muted">Grounded research prompts</p>
-                  <div className="divide-y divide-subtle rounded-lg border border-subtle bg-panel overflow-hidden">
-                    {STARTER_QUERIES.map((prompt) => (
-                      <button
-                        key={prompt}
-                        type="button"
-                        onClick={() => submitQuery(prompt)}
-                        className="w-full text-left px-4 py-3 text-xs sm:text-sm text-ink-secondary hover:text-ink hover:bg-hover transition-colors flex items-center justify-between gap-4"
-                      >
-                        <span>{prompt}</span>
-                        <span className="text-ink-muted shrink-0">Run</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              messages.map((msg) => {
+              {totalIndexedDocs > 0 && (
+                <p className="tabular text-[11px] text-ink-muted mt-6">
+                  {totalIndexedDocs} {totalIndexedDocs === 1 ? "document" : "documents"} ready for retrieval
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {messages.map((msg) => {
                 if (msg.role === "user") {
                   return (
                     <div key={msg.id} className="flex justify-end enter-rise">
-                      <div className="max-w-xl rounded-lg border border-strong bg-surface px-4 py-2.5 text-sm text-ink">
+                      <div className="max-w-xl rounded-2xl bg-surface border border-subtle px-4 py-2.5 text-sm text-ink">
                         {msg.content}
                       </div>
                     </div>
@@ -566,370 +466,397 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
 
                 const meta = msg.meta;
                 const citations = meta?.citations ?? [];
-                const isSelected = inspectedMessage?.id === msg.id;
 
                 return (
-                  <article
-                    key={msg.id}
-                    onClick={() => setSelectedMessageId(msg.id)}
-                    className={`rounded-lg border p-4 sm:p-5 space-y-4 transition-colors enter-rise ${
-                      isSelected ? "border-strong bg-panel" : "border-subtle bg-panel/70 hover:border-strong"
-                    }`}
-                  >
-                    {/* Grounding & Trace Header */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-subtle text-xs">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-ink">Askit synthesis</span>
-                        {meta?.abstained ? (
-                          <span className="px-2 py-0.5 rounded bg-[var(--status-warn-tint)] text-status-warn border border-[var(--status-warn)] text-[11px]">
+                  <article key={msg.id} className="space-y-3 enter-rise">
+                    {msg.content ? (
+                      <MarkdownRenderer content={msg.content} />
+                    ) : (
+                      <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-panel border border-subtle text-xs text-ink-secondary">
+                        <AskitMark className="w-3.5 h-3.5 animate-spin" />
+                        <span>Retrieving context and verifying citations...</span>
+                      </div>
+                    )}
+
+                    {/* Clean Citation & Grounding Footer */}
+                    {(citations.length > 0 || meta?.timings || meta?.abstained || (meta?.security_flags?.length ?? 0) > 0) && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {meta?.abstained && (
+                          <span className="px-2.5 py-1 rounded-full bg-[var(--status-warn-tint)] text-status-warn text-[11px] font-medium">
                             Abstained · Insufficient evidence
                           </span>
-                        ) : citations.length > 0 ? (
-                          <span className="px-2 py-0.5 rounded bg-[var(--status-ok-tint)] text-status-ok text-[11px]">
-                            Grounded · {citations.length} verified {citations.length === 1 ? "source" : "sources"}
-                          </span>
-                        ) : null}
-                        {meta?.cache_hit && (
-                          <span className="tabular px-2 py-0.5 rounded bg-surface border border-subtle text-ink-muted text-[11px]">
-                            Cache hit
-                          </span>
                         )}
+
                         {meta?.security_flags && meta.security_flags.length > 0 && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--status-err-tint)] text-status-err text-[11px]">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--status-err-tint)] text-status-err text-[11px]">
                             <IconShield className="w-3 h-3" />
                             Security guard active
                           </span>
                         )}
-                      </div>
 
-                      {meta?.timings && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedMessageId(msg.id);
-                            setInspectorTab("trace");
-                            setInspectorOpen(true);
-                          }}
-                          className="tabular text-[11px] text-ink-muted hover:text-accent transition-colors"
-                        >
-                          {meta.timings.total_ms.toFixed(0)} ms · {meta.token_usage?.total_tokens ?? 0} tok
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Answer Body */}
-                    {msg.content ? (
-                      <MarkdownRenderer content={msg.content} />
-                    ) : (
-                      <div className="space-y-2 py-1">
-                        <div className="text-xs text-ink-muted">
-                          Retrieving hybrid spans, Cross-Encoder reranking, and synthesizing cited answer...
-                        </div>
-                        <div className="h-3 w-3/4 bg-surface rounded animate-pulse" />
-                        <div className="h-3 w-1/2 bg-surface rounded animate-pulse" />
-                      </div>
-                    )}
-
-                    {/* Clickable Page-Level Citation Chips */}
-                    {citations.length > 0 && (
-                      <div className="pt-2 border-t border-subtle flex flex-wrap items-center gap-1.5">
                         {citations.map((cit) => (
                           <button
                             key={cit.chunk_id}
                             type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
+                            onClick={() => {
                               setSelectedMessageId(msg.id);
                               setHighlightedCitationId(cit.citation_id);
-                              setInspectorTab("citations");
-                              setInspectorOpen(true);
+                              setDrawerTab("citations");
+                              setDrawerOpen(true);
                             }}
-                            className={`tabular inline-flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] transition-colors ${
-                              isSelected && highlightedCitationId === cit.citation_id
-                                ? "border-accent bg-accent-tint text-accent"
-                                : "border-subtle bg-surface text-ink-secondary hover:text-ink hover:border-strong"
-                            }`}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-subtle bg-panel hover:bg-surface hover:border-strong text-[11px] text-ink-secondary hover:text-ink transition-colors"
                           >
-                            <span className="font-semibold text-accent">[{cit.citation_id}]</span>
-                            <span className="truncate max-w-[150px] font-sans">{cit.document_name}</span>
-                            <span className="text-ink-muted">p.{cit.page_number}</span>
+                            <span className="tabular font-semibold text-accent">[{cit.citation_id}]</span>
+                            <span className="truncate max-w-[140px]">{cit.document_name}</span>
+                            <span className="tabular text-ink-muted">p.{cit.page_number}</span>
                           </button>
                         ))}
+
+                        {meta?.timings && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedMessageId(msg.id);
+                              setDrawerTab("trace");
+                              setDrawerOpen(true);
+                            }}
+                            className="tabular px-2.5 py-1 rounded-full text-[11px] text-ink-muted hover:text-ink hover:bg-panel transition-colors"
+                          >
+                            {meta.timings.total_ms.toFixed(0)} ms · Trace
+                          </button>
+                        )}
                       </div>
                     )}
                   </article>
                 );
-              })
-            )}
+              })}
+            </div>
+          )}
 
-            {quickNotice && (
-              <div className="p-3 rounded border border-[var(--status-ok)] bg-[var(--status-ok-tint)] text-status-ok text-xs flex items-center justify-between">
-                <span>{quickNotice}</span>
-                <button type="button" onClick={() => setQuickNotice(null)} className="underline ml-3">
-                  Dismiss
-                </button>
-              </div>
-            )}
+          {quickNotice && (
+            <div className="mt-4 p-3 rounded-xl border border-[var(--status-ok)] bg-[var(--status-ok-tint)] text-status-ok text-xs flex items-center justify-between">
+              <span>{quickNotice}</span>
+              <button type="button" onClick={() => setQuickNotice(null)} className="underline ml-3">
+                Dismiss
+              </button>
+            </div>
+          )}
 
-            {errorMsg && (
-              <div
-                role="alert"
-                className="p-3 rounded border border-[var(--status-err)] bg-[var(--status-err-tint)] text-status-err text-xs flex items-center justify-between"
-              >
-                <span>{errorMsg}</span>
-                <button type="button" onClick={() => setErrorMsg(null)} className="underline ml-3">
-                  Dismiss
-                </button>
-              </div>
-            )}
+          {errorMsg && (
+            <div
+              role="alert"
+              className="mt-4 p-3 rounded-xl border border-[var(--status-err)] bg-[var(--status-err-tint)] text-status-err text-xs flex items-center justify-between"
+            >
+              <span>{errorMsg}</span>
+              <button type="button" onClick={() => setErrorMsg(null)} className="underline ml-3">
+                Dismiss
+              </button>
+            </div>
+          )}
 
-            <div ref={bottomRef} />
-          </div>
+          <div ref={bottomRef} />
         </div>
+      </div>
 
-        {/* Composer */}
-        <div className="shrink-0 border-t border-subtle bg-panel p-3 sm:p-4">
-          <input
-            ref={quickFileRef}
-            type="file"
-            accept=".pdf,.docx,.txt,.md,.markdown,.csv"
-            onChange={handleQuickUpload}
-            className="hidden"
-          />
+      {/* Floating Sleek Composer */}
+      <div className="pointer-events-none fixed sm:absolute bottom-0 left-0 right-0 px-3 sm:px-6 pb-4 pt-6 bg-gradient-to-t from-canvas via-canvas/90 to-transparent z-20">
+        <input
+          ref={quickFileRef}
+          type="file"
+          accept=".pdf,.docx,.txt,.md,.markdown,.csv"
+          onChange={handleQuickUpload}
+          className="hidden"
+        />
+
+        <div className="pointer-events-auto max-w-3xl mx-auto relative" ref={settingsRef}>
+          {/* Lightweight Retrieval Popover (only visible when user clicks Tune icon) */}
+          {settingsOpen && (
+            <div className="absolute bottom-full left-0 mb-2 w-full sm:w-96 rounded-2xl border border-strong bg-panel p-4 shadow-2xl space-y-3 text-xs enter-rise">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-ink">Retrieval options</span>
+                <button type="button" onClick={() => setSettingsOpen(false)} className="text-ink-muted hover:text-ink">
+                  Done
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-ink-muted mb-1">Search mode</label>
+                  <select
+                    value={retrievalMode}
+                    onChange={(e) => setRetrievalMode(e.target.value as "hybrid" | "dense" | "bm25")}
+                    className="field-input py-1.5"
+                  >
+                    <option value="hybrid">Hybrid (Vector + BM25)</option>
+                    <option value="dense">Dense semantic</option>
+                    <option value="bm25">BM25 keyword</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-ink-muted mb-1">Collection</label>
+                  <select
+                    value={selectedCollection}
+                    onChange={(e) => setSelectedCollection(e.target.value)}
+                    className="field-input py-1.5"
+                  >
+                    <option value="all">All ({totalIndexedDocs})</option>
+                    {collections.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name} ({c.document_count})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-ink-secondary">Top-K passages</span>
+                <select
+                  value={topK}
+                  onChange={(e) => setTopK(Number(e.target.value))}
+                  className="tabular bg-surface border border-subtle rounded-lg px-2 py-1 text-ink"
+                >
+                  {[3, 5, 6, 8, 10].map((k) => (
+                    <option key={k} value={k}>
+                      {k}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-1 border-t border-subtle text-ink-secondary">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={enableRerank}
+                    onChange={(e) => setEnableRerank(e.target.checked)}
+                    className="accent-[var(--accent)]"
+                  />
+                  <span>Cross-encoder rerank</span>
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={enableMultiQuery}
+                    onChange={(e) => setEnableMultiQuery(e.target.checked)}
+                    className="accent-[var(--accent)]"
+                  />
+                  <span>Multi-query</span>
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={enableCompression}
+                    onChange={(e) => setEnableCompression(e.target.checked)}
+                    className="accent-[var(--accent)]"
+                  />
+                  <span>Context compression</span>
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={enableMcpTools}
+                    onChange={(e) => setEnableMcpTools(e.target.checked)}
+                    className="accent-[var(--accent)]"
+                  />
+                  <span>MCP tools</span>
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={strictAbstention}
+                    onChange={(e) => setStrictAbstention(e.target.checked)}
+                    className="accent-[var(--accent)]"
+                  />
+                  <span>Strict abstention when evidence is missing</span>
+                </label>
+              </div>
+            </div>
+          )}
+
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void submitQuery();
             }}
-            className="max-w-3xl mx-auto flex items-end gap-2"
+            className="rounded-2xl border border-subtle bg-panel/95 backdrop-blur-md px-3 py-2 flex items-end gap-2 shadow-xl focus-within:border-strong transition-colors"
           >
             <button
               type="button"
               onClick={() => quickFileRef.current?.click()}
               disabled={quickIngesting || isStreaming}
-              title="Ingest PDF, DOCX, TXT, Markdown, or CSV into active collection"
-              className="btn-secondary px-3 py-2.5 shrink-0"
+              title="Upload PDF, DOCX, Markdown, TXT, or CSV"
+              className="p-2 rounded-xl text-ink-secondary hover:text-ink hover:bg-hover transition-colors shrink-0"
             >
               <IconCorpus className="w-4 h-4" />
-              <span className="hidden sm:inline text-xs">{quickIngesting ? "Indexing..." : "Add doc"}</span>
             </button>
 
-            <div className="flex-1">
-              <label htmlFor="corpus-query-input" className="sr-only">
-                Ask a question grounded in your indexed documents
-              </label>
-              <textarea
-                id="corpus-query-input"
-                rows={1}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    void submitQuery();
-                  }
-                }}
-                placeholder="Ask a question grounded in your indexed documents or MCP tools..."
-                className="field-input py-2.5 resize-none min-h-[42px] max-h-36"
-              />
-            </div>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(!settingsOpen)}
+              title="Retrieval & MCP options"
+              className={`p-2 rounded-xl transition-colors shrink-0 ${
+                settingsOpen ? "bg-accent-tint text-accent" : "text-ink-secondary hover:text-ink hover:bg-hover"
+              }`}
+            >
+              <IconMCP className="w-4 h-4" />
+            </button>
+
+            <textarea
+              rows={1}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void submitQuery();
+                }
+              }}
+              placeholder={quickIngesting ? "Indexing document..." : "Ask Askit anything from your documents..."}
+              className="flex-1 bg-transparent text-sm text-ink placeholder-ink-muted outline-none py-2 resize-none max-h-36"
+            />
 
             {isStreaming ? (
               <button
                 type="button"
                 onClick={() => abortRef.current?.abort()}
-                className="btn-secondary px-4 py-2.5 text-status-err border-[var(--status-err)] shrink-0"
+                className="p-2 rounded-xl bg-surface border border-strong text-status-err hover:bg-hover shrink-0"
+                aria-label="Stop"
               >
-                Stop
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="6" y="6" width="12" height="12" rx="2" />
+                </svg>
               </button>
             ) : (
               <button
                 type="submit"
                 disabled={!input.trim()}
-                className="btn-primary px-4 py-2.5 shrink-0"
+                className="p-2 rounded-xl bg-[#fafafa] text-[#09090b] hover:bg-[#e4e4e7] disabled:opacity-30 disabled:cursor-not-allowed transition-all shrink-0"
+                aria-label="Send query"
               >
-                Query
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 19V5m0 0l-6 6m6-6l6 6" />
+                </svg>
               </button>
             )}
           </form>
         </div>
       </div>
 
-      {/* Right-Hand Evidence & Execution Waterfall Inspector */}
-      {inspectorOpen && (
-        <aside className="hidden lg:flex w-[360px] shrink-0 border-l border-subtle bg-panel flex-col h-full">
-          <div className="px-4 py-2.5 border-b border-subtle flex items-center justify-between bg-surface">
-            <div className="flex items-center gap-1">
+      {/* On-Demand Slide-Over Evidence & Trace Drawer */}
+      {drawerOpen && inspectedMessage?.meta && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setDrawerOpen(false)} />
+          <aside className="relative z-10 w-full max-w-md bg-panel border-l border-subtle h-full flex flex-col shadow-2xl enter-rise">
+            <div className="px-4 py-3 border-b border-subtle flex items-center justify-between">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab("citations")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
+                    drawerTab === "citations" ? "bg-surface text-ink border border-strong" : "text-ink-secondary"
+                  }`}
+                >
+                  Sources ({inspectedMessage.meta.citations.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab("trace")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
+                    drawerTab === "trace" ? "bg-surface text-ink border border-strong" : "text-ink-secondary"
+                  }`}
+                >
+                  Execution trace
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={() => setInspectorTab("citations")}
-                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                  inspectorTab === "citations"
-                    ? "bg-canvas text-ink border border-strong"
-                    : "text-ink-secondary hover:text-ink"
-                }`}
+                onClick={() => setDrawerOpen(false)}
+                className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-hover"
+                aria-label="Close drawer"
               >
-                Sources ({inspectedMessage?.meta?.citations.length ?? 0})
-              </button>
-              <button
-                type="button"
-                onClick={() => setInspectorTab("trace")}
-                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                  inspectorTab === "trace"
-                    ? "bg-canvas text-ink border border-strong"
-                    : "text-ink-secondary hover:text-ink"
-                }`}
-              >
-                Execution trace
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
               </button>
             </div>
-            {inspectedMessage?.meta?.trace_id && (
-              <span className="tabular text-[11px] text-ink-muted">
-                #{inspectedMessage.meta.trace_id.slice(0, 8)}
-              </span>
-            )}
-          </div>
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
-            {!inspectedMessage?.meta ? (
-              <div className="py-10 text-ink-muted space-y-2">
-                <p className="text-ink-secondary font-medium">No query trace selected</p>
-                <p className="leading-relaxed">
-                  Run a corpus query to inspect retrieved parent/child spans, page numbers, Dense vs. BM25 vs. Cross-Encoder scores, and per-stage millisecond latency spans.
-                </p>
-              </div>
-            ) : inspectorTab === "citations" ? (
-              inspectedMessage.meta.citations.length === 0 ? (
-                <p className="text-ink-muted py-6">
-                  Zero chunks passed the retrieval filter for this turn.
-                </p>
-              ) : (
-                inspectedMessage.meta.citations.map((cit) => {
-                  const active = highlightedCitationId === cit.citation_id;
-                  return (
-                    <div
-                      key={cit.chunk_id}
-                      className={`p-3 rounded border space-y-2 transition-colors ${
-                        active ? "border-accent bg-surface" : "border-subtle bg-canvas"
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="tabular font-semibold text-accent">
-                              [{cit.citation_id}, p.{cit.page_number}]
-                            </span>
-                            <span className="font-medium text-ink truncate">{cit.document_name}</span>
-                          </div>
-                          <div className="text-[11px] text-ink-muted truncate mt-0.5">
-                            {cit.collection} · {cit.section_title}
-                          </div>
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
+              {drawerTab === "citations" ? (
+                inspectedMessage.meta.citations.map((cit) => (
+                  <div
+                    key={cit.chunk_id}
+                    className={`p-3.5 rounded-xl border space-y-2 ${
+                      highlightedCitationId === cit.citation_id
+                        ? "border-[var(--accent-border)] bg-surface"
+                        : "border-subtle bg-canvas"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="tabular font-semibold text-accent">
+                            [{cit.citation_id}, p.{cit.page_number}]
+                          </span>
+                          <span className="font-medium text-ink truncate">{cit.document_name}</span>
                         </div>
-                        <span className="tabular text-[11px] px-1.5 py-0.5 rounded bg-surface border border-subtle text-status-ok shrink-0">
-                          {cit.rerank_score.toFixed(3)}
-                        </span>
-                      </div>
-
-                      <p className="text-ink-secondary leading-relaxed whitespace-pre-wrap break-words">
-                        {cit.excerpt}
-                      </p>
-
-                      <div className="pt-1.5 border-t border-subtle flex items-center justify-between tabular text-[10px] text-ink-muted">
-                        <span>Dense: {cit.dense_score.toFixed(3)}</span>
-                        <span>BM25: {cit.bm25_score.toFixed(2)}</span>
-                        <span>RRF: {cit.rrf_score.toFixed(4)}</span>
-                      </div>
-                    </div>
-                  );
-                })
-              )
-            ) : (
-              <div className="space-y-4">
-                {inspectedMessage.meta.rewritten_query && (
-                  <div className="p-3 rounded border border-subtle bg-canvas space-y-1.5">
-                    <div className="text-ink-muted font-medium">Rewritten standalone query</div>
-                    <div className="text-ink">{inspectedMessage.meta.rewritten_query}</div>
-                    {inspectedMessage.meta.expanded_queries &&
-                      inspectedMessage.meta.expanded_queries.length > 1 && (
-                        <div className="pt-1.5 border-t border-subtle space-y-1">
-                          <div className="text-ink-muted">Multi-query expansions</div>
-                          {inspectedMessage.meta.expanded_queries.slice(1).map((eq, idx) => (
-                            <div key={idx} className="text-ink-secondary">
-                              {idx + 1}. {eq}
-                            </div>
-                          ))}
+                        <div className="text-[11px] text-ink-muted mt-0.5">
+                          {cit.collection} · {cit.section_title}
                         </div>
-                      )}
-                  </div>
-                )}
-
-                {inspectedMessage.meta.timings && (
-                  <div className="p-3 rounded border border-subtle bg-canvas space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-ink-muted font-medium">Pipeline waterfall</span>
-                      <span className="tabular text-ink font-semibold">
-                        {inspectedMessage.meta.timings.total_ms.toFixed(1)} ms
+                      </div>
+                      <span className="tabular text-[11px] text-status-ok shrink-0">
+                        {cit.rerank_score.toFixed(3)}
                       </span>
                     </div>
-                    {(
-                      [
-                        { label: "Query rewrite", ms: inspectedMessage.meta.timings.query_rewrite_ms },
-                        { label: "Query embedding", ms: inspectedMessage.meta.timings.embedding_ms },
-                        { label: "Hybrid retrieval", ms: inspectedMessage.meta.timings.retrieval_ms },
-                        { label: "Cross-Encoder rerank", ms: inspectedMessage.meta.timings.reranking_ms },
-                        { label: "Context compression", ms: inspectedMessage.meta.timings.compression_ms },
-                        { label: "MCP tool execution", ms: inspectedMessage.meta.timings.mcp_ms },
-                        { label: "LLM synthesis", ms: inspectedMessage.meta.timings.llm_ms },
-                      ] as const
-                    ).map((row) => {
-                      const total = Math.max(1, inspectedMessage.meta?.timings?.total_ms ?? 1);
-                      const pct = Math.min(100, Math.max(2, (row.ms / total) * 100));
-                      return (
-                        <div key={row.label} className="space-y-1">
-                          <div className="flex items-center justify-between text-[11px]">
-                            <span className="text-ink-secondary">{row.label}</span>
-                            <span className="tabular text-ink">{row.ms.toFixed(1)} ms</span>
-                          </div>
-                          <div className="h-1.5 w-full rounded bg-surface overflow-hidden">
-                            <div
-                              className="h-full bg-accent rounded"
-                              style={{ width: `${row.ms > 0 ? pct : 0}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
+                    <p className="text-ink-secondary leading-relaxed whitespace-pre-wrap">{cit.excerpt}</p>
+                    <div className="pt-1.5 border-t border-subtle flex justify-between tabular text-[10px] text-ink-muted">
+                      <span>Dense {cit.dense_score.toFixed(3)}</span>
+                      <span>BM25 {cit.bm25_score.toFixed(2)}</span>
+                      <span>RRF {cit.rrf_score.toFixed(4)}</span>
+                    </div>
                   </div>
-                )}
+                ))
+              ) : (
+                <div className="space-y-4">
+                  {inspectedMessage.meta.rewritten_query && (
+                    <div className="p-3.5 rounded-xl border border-subtle bg-canvas space-y-1.5">
+                      <div className="text-ink-muted font-medium">Resolved query</div>
+                      <div className="text-ink">{inspectedMessage.meta.rewritten_query}</div>
+                    </div>
+                  )}
 
-                {inspectedMessage.meta.token_usage && (
-                  <div className="p-3 rounded border border-subtle bg-canvas flex items-center justify-between tabular">
-                    <span className="font-sans text-ink-muted">Tokens</span>
-                    <span className="text-ink-secondary">
-                      {inspectedMessage.meta.token_usage.prompt_tokens ?? 0} in /{" "}
-                      {inspectedMessage.meta.token_usage.completion_tokens ?? 0} out
-                    </span>
-                  </div>
-                )}
-
-                {inspectedMessage.meta.mcp_calls && inspectedMessage.meta.mcp_calls.length > 0 && (
-                  <div className="p-3 rounded border border-subtle bg-canvas space-y-2">
-                    <div className="text-ink-muted font-medium">MCP tool executions</div>
-                    {inspectedMessage.meta.mcp_calls.map((mc, i) => (
-                      <div key={i} className="p-2 rounded bg-surface border border-subtle space-y-1">
-                        <div className="tabular font-medium text-accent">{mc.tool}</div>
-                        <pre className="tabular text-[11px] text-ink-secondary overflow-x-auto whitespace-pre-wrap">
-                          {JSON.stringify(mc.output, null, 2)}
-                        </pre>
+                  {inspectedMessage.meta.timings && (
+                    <div className="p-3.5 rounded-xl border border-subtle bg-canvas space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-ink-muted font-medium">Latency breakdown</span>
+                        <span className="tabular font-semibold text-ink">
+                          {inspectedMessage.meta.timings.total_ms.toFixed(1)} ms
+                        </span>
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </aside>
+                      {(
+                        [
+                          { label: "Query rewrite", ms: inspectedMessage.meta.timings.query_rewrite_ms },
+                          { label: "Embedding", ms: inspectedMessage.meta.timings.embedding_ms },
+                          { label: "Hybrid retrieval", ms: inspectedMessage.meta.timings.retrieval_ms },
+                          { label: "Reranking", ms: inspectedMessage.meta.timings.reranking_ms },
+                          { label: "Compression", ms: inspectedMessage.meta.timings.compression_ms },
+                          { label: "MCP tools", ms: inspectedMessage.meta.timings.mcp_ms },
+                          { label: "LLM synthesis", ms: inspectedMessage.meta.timings.llm_ms },
+                        ] as const
+                      ).map((row) => (
+                        <div key={row.label} className="flex items-center justify-between text-[11px]">
+                          <span className="text-ink-secondary">{row.label}</span>
+                          <span className="tabular text-ink">{row.ms.toFixed(1)} ms</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
       )}
     </div>
   );

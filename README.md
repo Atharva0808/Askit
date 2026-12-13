@@ -1,4 +1,4 @@
-# Askit — Production RAG & Model Context Protocol Workbench
+# Askit — RAG & Model Context Protocol Assistant
 
 Askit is a self-hosted **Retrieval-Augmented Generation (RAG)** and **Model Context Protocol (MCP)** platform engineered with **Next.js + TypeScript + Tailwind CSS** on the frontend and **Python + FastAPI + Pydantic + PostgreSQL (`pgvector`) + Okapi BM25 + Redis + Celery + Official Python MCP SDK + OpenTelemetry / Langfuse** on the backend.
 
@@ -48,7 +48,7 @@ Starts `postgres` (`pgvector:pg16`), `redis`, `backend` (`:8000`), `celery-worke
    cd backend
    .\.venv\Scripts\uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
    ```
-2. **Start the Next.js Workbench (`:3000`)**:
+2. **Start the Next.js App (`:3000`)**:
    ```powershell
    npm run dev
    ```

@@ -3,9 +3,9 @@ import "./globals.css";
 import { PWARegistration } from "@/components/pwa-registration";
 
 export const metadata: Metadata = {
-  title: "Askit — RAG & Model Context Protocol Workbench",
+  title: "Askit — Grounded RAG & MCP Assistant",
   description:
-    "Self-hosted Retrieval-Augmented Generation and Model Context Protocol platform with hybrid pgvector + BM25 search, cross-encoder reranking, page-level citations, 9-metric evaluation, and OpenTelemetry observability.",
+    "Ask questions over your documents with hybrid pgvector and BM25 retrieval, page-level citations, Model Context Protocol tools, and quantitative evaluation.",
   icons: {
     icon: [
       { url: "/favicon.svg", type: "image/svg+xml" },
@@ -24,7 +24,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="manifest" href="/manifest.json" />
-        <meta name="theme-color" content="#0c0c0b" />
+        <meta name="theme-color" content="#09090b" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </head>
       <body className="min-h-screen bg-canvas text-ink antialiased" suppressHydrationWarning>

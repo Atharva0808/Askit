@@ -15,7 +15,7 @@ export async function GET() {
 
   return NextResponse.json({
     ok: backendHealth.status === "ok",
-    frontend: "Next.js TypeScript Workbench",
+    frontend: "Next.js RAG & MCP App",
     backend: backendHealth,
   });
 }
