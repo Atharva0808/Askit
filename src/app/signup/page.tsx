@@ -4,20 +4,7 @@ import { Suspense, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { useSearchParams } from "next/navigation";
-
-function AskitIcon({ className = "w-6 h-6" }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <g transform="translate(32, 32)">
-        <rect x="-4" y="-26" width="12" height="28" rx="6" fill="#ec4899" />
-        <rect x="-4" y="-26" width="12" height="28" rx="6" fill="#ec4899" transform="rotate(72)" />
-        <rect x="-4" y="-26" width="12" height="28" rx="6" fill="#ec4899" transform="rotate(144)" />
-        <rect x="-4" y="-26" width="12" height="28" rx="6" fill="#ec4899" transform="rotate(216)" />
-        <rect x="-4" y="-26" width="12" height="28" rx="6" fill="#ec4899" transform="rotate(288)" />
-      </g>
-    </svg>
-  );
-}
+import { AskitMark } from "@/components/brand";
 
 function SignupForm() {
   const [email, setEmail] = useState("");
@@ -27,7 +14,6 @@ function SignupForm() {
   const [message, setMessage] = useState<string | null>(null);
   const searchParams = useSearchParams();
   const redirect = searchParams.get("redirect") ?? "/app";
-
   const supabase = createClient();
 
   async function signUpWithEmail(e: React.FormEvent) {
@@ -47,7 +33,7 @@ function SignupForm() {
       setError(err.message);
       return;
     }
-    setMessage("Check your email for the confirmation link.");
+    setMessage("Confirmation link sent. Check your email inbox to activate your workspace.");
   }
 
   async function signInWithGoogle() {
@@ -60,79 +46,58 @@ function SignupForm() {
       },
     });
     setLoading(false);
-    if (err) {
-      setError(err.message);
-    }
+    if (err) setError(err.message);
   }
 
   return (
-    <div className="min-h-screen flex">
-      {/* Left brand panel — hidden on mobile */}
-      <div className="hidden lg:flex lg:w-[45%] flex-col justify-between px-12 py-10 bg-[#08080a] dot-grid relative">
-        <div className="relative z-10">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 font-playfair italic font-bold text-neo-pink text-2xl"
-          >
-            <AskitIcon className="w-6 h-6" />
-            Askit
-          </Link>
-        </div>
+    <div className="min-h-screen bg-canvas text-ink grid grid-cols-1 lg:grid-cols-12">
+      <div className="hidden lg:flex lg:col-span-5 flex-col justify-between p-10 bg-panel border-r border-subtle">
+        <Link href="/" className="inline-flex items-center gap-2.5 text-ink font-semibold tracking-tight">
+          <AskitMark className="w-6 h-6" />
+          <span>Askit</span>
+        </Link>
 
-        <div className="relative z-10 pr-8 max-w-md">
-          <h2 className="font-playfair italic text-4xl font-bold text-neo-white leading-snug mb-4">
-            Start asking.
-            <br />
-            Start learning.
+        <div className="space-y-4 max-w-sm">
+          <h2 className="text-2xl font-semibold tracking-tight text-ink leading-snug">
+            Build verifiable knowledge pipelines.
           </h2>
-          <p className="text-neo-white-muted text-sm leading-relaxed max-w-sm mb-8">
-            Create your account in seconds. Upload documents, connect your
-            knowledge, and let AI do the heavy lifting.
+          <p className="text-sm text-ink-secondary leading-relaxed">
+            Every workspace includes multi-format OCR ingestion, 5 chunking strategies, hybrid pgvector + BM25 search, Official MCP server endpoints, and 9-metric Ragas evaluation.
           </p>
-
-          <div className="flex flex-wrap gap-2">
-            {["Free to start", "No credit card", "Instant setup"].map(
-              (label) => (
-                <span
-                  key={label}
-                  className="neo-card px-3 py-1.5 text-xs font-medium text-neo-white-muted"
-                >
-                  {label}
-                </span>
-              )
-            )}
-          </div>
         </div>
 
-        <div className="h-6" />
+        <div className="tabular text-xs text-ink-muted">
+          SHA-256 deduplicated · Versioned corpora
+        </div>
       </div>
 
-      {/* Right form panel */}
-      <div className="w-full lg:w-[55%] flex items-center justify-center p-6 bg-neo-black">
-        <div className="w-full max-w-md">
-          {/* Mobile-only back link */}
-          <Link
-            href="/"
-            className="lg:hidden neo-btn neo-btn-ghost text-neo-pink font-playfair italic font-semibold text-lg inline-flex mb-8 items-center gap-2"
-          >
-            <AskitIcon className="w-5 h-5" />
-            Askit
+      <div className="lg:col-span-7 flex items-center justify-center p-6 sm:p-10">
+        <div className="w-full max-w-sm space-y-6">
+          <Link href="/" className="lg:hidden inline-flex items-center gap-2 text-ink font-semibold mb-2">
+            <AskitMark className="w-5 h-5" />
+            <span>Askit</span>
           </Link>
 
-          <h1 className="font-playfair italic text-3xl font-bold text-neo-white mb-1">
-            Create account
-          </h1>
-          <p className="text-neo-white-muted text-sm mb-8">
-            Get started with Askit in seconds.
-          </p>
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-ink">Create workspace</h1>
+            <p className="text-sm text-ink-secondary mt-1">
+              Provision your isolated RAG corpus and MCP server tenant.
+            </p>
+          </div>
 
           {error && (
-            <div className="mb-5 p-3 rounded-lg bg-red-500/8 border border-red-500/15 text-red-400 text-sm neo-fade-in">
+            <div
+              role="alert"
+              className="p-3 rounded border border-[var(--status-err)] bg-[var(--status-err-tint)] text-status-err text-xs"
+            >
               {error}
             </div>
           )}
           {message && (
-            <div className="mb-5 p-3 rounded-lg bg-emerald-500/8 border border-emerald-500/15 text-emerald-400 text-sm neo-fade-in">
+            <div
+              role="status"
+              className="p-3 rounded border border-[var(--status-ok)] bg-[var(--status-ok-tint)] text-status-ok text-xs"
+            >
               {message}
             </div>
           )}
@@ -141,9 +106,9 @@ function SignupForm() {
             type="button"
             onClick={signInWithGoogle}
             disabled={loading}
-            className="neo-btn w-full py-3 mb-8"
+            className="btn-secondary w-full py-2.5"
           >
-            <svg className="w-5 h-5" viewBox="0 0 24 24">
+            <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
               <path
                 fill="currentColor"
                 d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -164,40 +129,32 @@ function SignupForm() {
             Continue with Google
           </button>
 
-          <div className="relative mb-8">
+          <div className="relative">
             <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-white/[0.06]" />
+              <div className="w-full border-t border-subtle" />
             </div>
             <div className="relative flex justify-center text-xs">
-              <span className="bg-neo-black px-3 text-neo-white-muted/60">
-                or with email
-              </span>
+              <span className="bg-canvas px-3 text-ink-muted">or register with email</span>
             </div>
           </div>
 
-          <form onSubmit={signUpWithEmail} className="space-y-5">
+          <form onSubmit={signUpWithEmail} className="space-y-4">
             <div>
-              <label
-                htmlFor="signup-email"
-                className="block text-xs font-medium text-neo-white-muted mb-1.5 uppercase tracking-wider"
-              >
-                Email
+              <label htmlFor="signup-email" className="block text-xs font-medium text-ink-secondary mb-1.5">
+                Email address
               </label>
               <input
                 id="signup-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="neo-input w-full px-4 py-3 text-sm text-neo-white placeholder-neo-white-muted/40"
-                placeholder="you@example.com"
+                className="field-input py-2.5"
+                placeholder="you@domain.com"
                 required
               />
             </div>
             <div>
-              <label
-                htmlFor="signup-password"
-                className="block text-xs font-medium text-neo-white-muted mb-1.5 uppercase tracking-wider"
-              >
+              <label htmlFor="signup-password" className="block text-xs font-medium text-ink-secondary mb-1.5">
                 Password
               </label>
               <input
@@ -205,25 +162,21 @@ function SignupForm() {
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="neo-input w-full px-4 py-3 text-sm text-neo-white placeholder-neo-white-muted/40"
-                placeholder="At least 6 characters"
+                className="field-input py-2.5"
+                placeholder="Minimum 6 characters"
                 required
                 minLength={6}
               />
             </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="neo-btn neo-btn-primary w-full py-3"
-            >
-              {loading ? "Creating account..." : "Create account"}
+            <button type="submit" disabled={loading} className="btn-primary w-full py-2.5">
+              {loading ? "Creating workspace..." : "Create workspace"}
             </button>
           </form>
 
-          <p className="mt-8 text-center text-neo-white-muted text-sm">
-            Already have an account?{" "}
-            <Link href="/login" className="text-neo-pink hover:underline">
-              Log in
+          <p className="text-center text-xs text-ink-secondary">
+            Already registered?{" "}
+            <Link href="/login" className="text-accent hover:underline">
+              Sign in
             </Link>
           </p>
         </div>
@@ -234,13 +187,7 @@ function SignupForm() {
 
 export default function SignupPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-neo-black flex items-center justify-center text-neo-white-muted">
-          Loading...
-        </div>
-      }
-    >
+    <Suspense fallback={<div className="min-h-screen bg-canvas flex items-center justify-center text-sm text-ink-muted">Loading...</div>}>
       <SignupForm />
     </Suspense>
   );

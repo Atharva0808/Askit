@@ -9,24 +9,31 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        neo: {
-          black: "#0a0a0b",
-          surface: "#0e0e10",
-          "surface-raised": "#121215",
-          pink: "#ec4899",
-          "pink-dim": "#be185d",
-          white: "#fafafa",
-          "white-muted": "#a1a1aa",
+        canvas: "var(--bg-canvas)",
+        panel: "var(--bg-panel)",
+        surface: "var(--bg-surface)",
+        hover: "var(--bg-hover)",
+        subtle: "var(--border-subtle)",
+        strong: "var(--border-strong)",
+        ink: {
+          DEFAULT: "var(--fg-primary)",
+          secondary: "var(--fg-secondary)",
+          muted: "var(--fg-muted)",
+        },
+        accent: {
+          DEFAULT: "var(--accent)",
+          hover: "var(--accent-hover)",
+          tint: "var(--accent-tint)",
+        },
+        status: {
+          ok: "var(--status-ok)",
+          warn: "var(--status-warn)",
+          err: "var(--status-err)",
         },
       },
       fontFamily: {
-        playfair: ['"Playfair Display"', "serif"],
-        inter: ['"Inter"', "system-ui", "sans-serif"],
-      },
-      boxShadow: {
-        neu: "6px 6px 16px rgba(0,0,0,0.85), -4px -4px 14px rgba(30,41,59,0.25)",
-        "neu-inset": "inset 5px 5px 14px rgba(0,0,0,0.9), inset -5px -5px 14px rgba(30,41,59,0.25)",
-        "neu-btn": "5px 5px 12px rgba(0,0,0,0.85), -3px -3px 10px rgba(30,41,59,0.25)",
+        sans: ["var(--font-sans)"],
+        mono: ["var(--font-mono)"],
       },
     },
   },

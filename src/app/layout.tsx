@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { PWARegistration } from "@/components/pwa-registration";
 
 export const metadata: Metadata = {
-  title: "Askit",
-  description: "Premium AI assistant with RAG, MCP, and multimodal capabilities.",
+  title: "Askit — RAG & Model Context Protocol Workbench",
+  description:
+    "Self-hosted Retrieval-Augmented Generation and Model Context Protocol platform with hybrid pgvector + BM25 search, cross-encoder reranking, page-level citations, 9-metric evaluation, and OpenTelemetry observability.",
   icons: {
     icon: [
       { url: "/favicon.svg", type: "image/svg+xml" },
@@ -12,8 +14,6 @@ export const metadata: Metadata = {
     apple: "/icon.svg",
   },
 };
-
-import { PWARegistration } from "@/components/pwa-registration";
 
 export default function RootLayout({
   children,
@@ -24,20 +24,10 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="manifest" href="/manifest.json" />
-        <meta name="theme-color" content="#0a0a0a" />
-        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0" />
-        <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-        {/* Force-kill any stale service workers before React loads */}
-        <script dangerouslySetInnerHTML={{ __html: `
-          if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.getRegistrations().then(function(regs) {
-              regs.forEach(function(reg) { reg.unregister(); });
-            });
-          }
-        `}} />
+        <meta name="theme-color" content="#0c0c0b" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
       </head>
-      <body className="min-h-screen antialiased bg-neo-black text-neo-white" suppressHydrationWarning>
+      <body className="min-h-screen bg-canvas text-ink antialiased" suppressHydrationWarning>
         <PWARegistration />
         {children}
       </body>

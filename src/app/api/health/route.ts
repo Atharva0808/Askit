@@ -1,17 +1,21 @@
 import { NextResponse } from "next/server";
 
-export async function GET() {
-  const checks = {
-    GROQ_API_KEY: !!process.env.GROQ_API_KEY,
-    GOOGLE_GENERATIVE_AI_API_KEY: !!process.env.GOOGLE_GENERATIVE_AI_API_KEY,
-    NEXT_PUBLIC_SUPABASE_URL: !!process.env.NEXT_PUBLIC_SUPABASE_URL,
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-  };
+const BACKEND_URL = process.env.BACKEND_URL || "http://127.0.0.1:8000";
 
-  const allGood = Object.values(checks).every(Boolean);
+export async function GET() {
+  let backendHealth: Record<string, unknown> = { status: "unreachable" };
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/v1/health`, { cache: "no-store" });
+    if (res.ok) {
+      backendHealth = await res.json();
+    }
+  } catch {
+    backendHealth = { status: "offline" };
+  }
 
   return NextResponse.json({
-    status: allGood ? "ok" : "missing_env_vars",
-    checks,
+    ok: backendHealth.status === "ok",
+    frontend: "Next.js TypeScript Workbench",
+    backend: backendHealth,
   });
 }
