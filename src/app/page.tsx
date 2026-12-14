@@ -114,11 +114,10 @@ export default function LandingPage() {
                     <button
                       type="button"
                       onClick={() => setSelectedCite(1)}
-                      className={`inline-flex items-center justify-center ml-1.5 mr-0.5 px-1.5 h-[19px] rounded-[5px] tabular text-[11px] transition-colors ${
-                        selectedCite === 1
-                          ? "bg-accent text-white font-medium"
-                          : "bg-raised text-ink-secondary hover:text-ink"
-                      }`}
+                      className={`inline-flex items-center justify-center ml-1.5 mr-0.5 px-1.5 h-[19px] rounded-[5px] tabular text-[11px] transition-colors ${selectedCite === 1
+                        ? "bg-accent text-white font-medium"
+                        : "bg-raised text-ink-secondary hover:text-ink"
+                        }`}
                     >
                       1
                     </button>
@@ -126,11 +125,10 @@ export default function LandingPage() {
                     <button
                       type="button"
                       onClick={() => setSelectedCite(2)}
-                      className={`inline-flex items-center justify-center ml-1.5 mr-0.5 px-1.5 h-[19px] rounded-[5px] tabular text-[11px] transition-colors ${
-                        selectedCite === 2
-                          ? "bg-accent text-white font-medium"
-                          : "bg-raised text-ink-secondary hover:text-ink"
-                      }`}
+                      className={`inline-flex items-center justify-center ml-1.5 mr-0.5 px-1.5 h-[19px] rounded-[5px] tabular text-[11px] transition-colors ${selectedCite === 2
+                        ? "bg-accent text-white font-medium"
+                        : "bg-raised text-ink-secondary hover:text-ink"
+                        }`}
                     >
                       2
                     </button>
@@ -146,9 +144,8 @@ export default function LandingPage() {
                           key={id}
                           type="button"
                           onClick={() => setSelectedCite(id)}
-                          className={`folio-tag ${
-                            active ? "border-accent/50 bg-raised text-ink" : ""
-                          }`}
+                          className={`folio-tag ${active ? "border-accent/50 bg-raised text-ink" : ""
+                            }`}
                         >
                           <span className="folio-tag-dot" />
                           <span className="font-sans">{item.file}</span>
@@ -176,7 +173,10 @@ export default function LandingPage() {
 
                   <p className="text-[13.5px] leading-[1.68] text-ink-secondary pt-1">
                     &ldquo;{source.before}
-                    <span className="text-ink bg-accent/15 px-1 py-0.5 rounded-[4px]">{source.highlight}</span>{source.after}&rdquo;
+                    <span className="text-ink bg-accent/15 px-1 py-0.5 rounded-[4px]">
+                      {source.highlight}
+                    </span>
+                    {source.after}&rdquo;
                   </p>
                 </div>
               </div>

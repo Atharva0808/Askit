@@ -11,41 +11,36 @@ type ToolSchema = {
   };
 };
 
-type ResourceItem = { uri: string; name: string; description: string };
-type PromptItem = { name: string; description: string };
-
 type ExternalConnection = {
   id: string;
   name: string;
   url: string;
   status: string;
+  last_error?: string | null;
+  enabled: boolean;
   tools: ToolSchema[];
-  resources: ResourceItem[];
-  prompts: PromptItem[];
 };
 
 type CatalogData = {
-  builtin_server: {
-    tools: ToolSchema[];
-    resources: ResourceItem[];
-    prompts: PromptItem[];
-  };
   external_connections: ExternalConnection[];
 };
 
 export default function MCPPage() {
   const [catalog, setCatalog] = useState<CatalogData | null>(null);
+  const [loading, setLoading] = useState(true);
   const [showAddForm, setShowAddForm] = useState(false);
 
   const [connName, setConnName] = useState("");
   const [connUrl, setConnUrl] = useState("");
   const [connToken, setConnToken] = useState("");
   const [connecting, setConnecting] = useState(false);
+  const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copiedConfig, setCopiedConfig] = useState(false);
+  const [copiedEndpoint, setCopiedEndpoint] = useState(false);
 
-  // Slide-over tool runner
-  const [activeTool, setActiveTool] = useState<{ connId: string; tool: ToolSchema } | null>(null);
+  // Slide-over tool runner for connected external MCP tools
+  const [activeTool, setActiveTool] = useState<{ connId: string; connName: string; tool: ToolSchema } | null>(null);
   const [argsJson, setArgsJson] = useState("{}");
   const [output, setOutput] = useState("");
   const [running, setRunning] = useState(false);
@@ -56,6 +51,8 @@ export default function MCPPage() {
       if (res.ok) setCatalog(await res.json());
     } catch {
       /* ignore */
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -63,17 +60,17 @@ export default function MCPPage() {
     void loadCatalog();
   }, [loadCatalog]);
 
-  function openRunner(connId: string, tool: ToolSchema) {
+  function openRunner(connId: string, serverName: string, tool: ToolSchema) {
     const sample: Record<string, unknown> = {};
     Object.entries(tool.inputSchema?.properties || {}).forEach(([k, spec]) => {
       if (spec.default !== undefined) sample[k] = spec.default;
       else if (spec.type === "integer" || spec.type === "number") sample[k] = 5;
       else if (spec.type === "boolean") sample[k] = true;
-      else sample[k] = k === "query" ? "key findings" : "";
+      else sample[k] = k === "query" ? "summary" : "";
     });
     setArgsJson(JSON.stringify(sample, null, 2));
     setOutput("");
-    setActiveTool({ connId, tool });
+    setActiveTool({ connId, connName: serverName, tool });
   }
 
   async function executeTool() {
@@ -120,13 +117,36 @@ export default function MCPPage() {
       setConnUrl("");
       setConnToken("");
       setShowAddForm(false);
-      setNotice(`Connected ${data.name}`);
+      setNotice(
+        data.status === "connected"
+          ? `Connected ${data.name} (${data.tools?.length ?? 0} tools)`
+          : `${data.name} added (${data.last_error || "unreachable"})`
+      );
       await loadCatalog();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Connection failed");
     } finally {
       setConnecting(false);
     }
+  }
+
+  async function handleRefresh(id: string) {
+    setRefreshingId(id);
+    try {
+      await fetch(`/api/engine/mcp/connections/${id}/refresh`, { method: "POST" });
+      await loadCatalog();
+    } finally {
+      setRefreshingId(null);
+    }
+  }
+
+  async function handleToggleEnabled(conn: ExternalConnection) {
+    await fetch(`/api/engine/mcp/connections/${conn.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: !conn.enabled }),
+    });
+    await loadCatalog();
   }
 
   const stdioConfig = JSON.stringify(
@@ -143,13 +163,10 @@ export default function MCPPage() {
     2
   );
 
-  const tools = catalog?.builtin_server.tools ?? [];
-  const resources = catalog?.builtin_server.resources ?? [];
-  const prompts = catalog?.builtin_server.prompts ?? [];
   const externals = catalog?.external_connections ?? [];
 
   return (
-    <div className="max-w-[1200px] mx-auto px-6 lg:px-8 py-8 space-y-6">
+    <div className="max-w-[1100px] mx-auto px-6 lg:px-8 py-8 space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-baseline gap-2.5">
@@ -157,7 +174,7 @@ export default function MCPPage() {
             Connections
           </h1>
           <span className="tabular text-[15px] text-ink-muted">
-            {externals.length + 1}
+            {externals.length}
           </span>
         </div>
 
@@ -165,13 +182,13 @@ export default function MCPPage() {
           <button
             type="button"
             onClick={() => {
-              navigator.clipboard.writeText(stdioConfig);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2000);
+              void navigator.clipboard.writeText(stdioConfig);
+              setCopiedConfig(true);
+              setTimeout(() => setCopiedConfig(false), 1800);
             }}
             className="btn-secondary"
           >
-            {copied ? "Copied config" : "Copy desktop config"}
+            {copiedConfig ? "Copied config" : "Copy desktop config"}
           </button>
           <button
             type="button"
@@ -192,6 +209,7 @@ export default function MCPPage() {
         </div>
       )}
 
+      {/* Connect External MCP Server Form */}
       {showAddForm && (
         <form onSubmit={handleAddServer} className="surface-card p-5 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end enter-rise">
           <div className="sm:col-span-3">
@@ -200,13 +218,13 @@ export default function MCPPage() {
               type="text"
               value={connName}
               onChange={(e) => setConnName(e.target.value)}
-              placeholder="Workspace tools"
+              placeholder="GitHub / Notion / Custom"
               className="field-input"
               required
             />
           </div>
           <div className="sm:col-span-5">
-            <label className="block text-[12px] text-ink-muted mb-1.5">Server URL</label>
+            <label className="block text-[12px] text-ink-muted mb-1.5">MCP Server URL</label>
             <input
               type="url"
               value={connUrl}
@@ -226,125 +244,160 @@ export default function MCPPage() {
               className="field-input"
             />
           </div>
-          <div className="sm:col-span-2 flex gap-2">
+          <div className="sm:col-span-2">
             <button type="submit" disabled={connecting} className="btn-primary w-full">
-              {connecting ? "Adding..." : "Add"}
+              {connecting ? "Connecting..." : "Add"}
             </button>
           </div>
         </form>
       )}
 
-      {/* Asymmetric Split: 8-col Built-in Server Capabilities + 4-col Endpoint Card & External Servers */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left 8 Columns: Built-in RAG Tools Table */}
-        <section className="lg:col-span-8 surface-card overflow-hidden">
-          <div className="px-5 py-4 border-b border-subtle flex items-center justify-between">
-            <div>
-              <h2 className="text-[15px] font-medium text-ink">Knowledge tools exposed by Askit</h2>
-              <p className="text-[13px] text-ink-secondary mt-0.5">
-                Any connected AI client can search your documents and verify citations through these tools
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-1.5 tabular text-[12px] text-status-ok shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-status-ok" />
-              Active
-            </span>
-          </div>
-
-          <div className="divide-y divide-subtle">
-            {tools.map((t) => (
-              <div key={t.name} className="px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-raised/40 transition-colors">
-                <div className="min-w-0">
-                  <div className="tabular text-[13px] font-medium text-ink">{t.name}</div>
-                  <p className="text-[13px] text-ink-secondary truncate mt-0.5">{t.description}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => openRunner("builtin", t)}
-                  className="btn-secondary h-8 px-3 text-[12px] shrink-0"
-                >
-                  Run
-                </button>
-              </div>
-            ))}
+      {/* Main Content: Connected External MCP Servers */}
+      {loading ? (
+        <div className="surface-card p-6 space-y-3">
+          <div className="h-12 bg-raised rounded-[8px] animate-pulse" />
+          <div className="h-12 bg-raised rounded-[8px] animate-pulse" />
+        </div>
+      ) : externals.length === 0 ? (
+        <section className="surface-card p-10 text-center space-y-3">
+          <h2 className="text-[16px] font-medium text-ink">No MCP servers connected</h2>
+          <p className="text-[13.5px] text-ink-secondary max-w-md mx-auto">
+            Connect any external Streamable HTTP MCP server so Askit can discover and run its tools directly inside your threads.
+          </p>
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={() => setShowAddForm(true)}
+              className="btn-primary"
+            >
+              Connect your first server
+            </button>
           </div>
         </section>
+      ) : (
+        <div className="space-y-4">
+          {externals.map((conn) => (
+            <section key={conn.id} className="surface-card overflow-hidden">
+              <div className="px-5 py-4 border-b border-subtle flex flex-wrap items-center justify-between gap-4">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2.5">
+                    <h2 className="text-[15px] font-medium text-ink truncate">{conn.name}</h2>
+                    <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-secondary">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          conn.status === "connected" ? "bg-status-ok" : "bg-status-err"
+                        }`}
+                      />
+                      {conn.status}
+                    </span>
+                  </div>
+                  <div className="tabular text-[12px] text-ink-muted truncate">{conn.url}</div>
+                  {conn.last_error && (
+                    <div className="text-[12px] text-status-err pt-0.5">{conn.last_error}</div>
+                  )}
+                </div>
 
-        {/* Right 4 Columns: Tactile Endpoint Card + Resources/Prompts + Connected External Servers */}
-        <div className="lg:col-span-4 space-y-6">
-          {/* Clean Endpoint Summary Card */}
-          <section className="surface-card p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[14px] font-medium text-ink">Askit MCP server</span>
-              <span className="tabular text-[12px] text-status-ok">Active</span>
-            </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleEnabled(conn)}
+                    className="btn-secondary h-8 px-3 text-[12px]"
+                  >
+                    {conn.enabled ? "Enabled" : "Paused"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRefresh(conn.id)}
+                    disabled={refreshingId === conn.id}
+                    className="btn-secondary h-8 px-3 text-[12px]"
+                  >
+                    {refreshingId === conn.id ? "Checking..." : "Refresh"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch(`/api/engine/mcp/connections/${conn.id}`, { method: "DELETE" });
+                      await loadCatalog();
+                    }}
+                    className="h-8 px-3 rounded-[9px] text-[12px] text-ink-muted hover:text-status-err hover:bg-raised transition-colors"
+                  >
+                    Disconnect
+                  </button>
+                </div>
+              </div>
 
-            <div className="p-3 rounded-[9px] bg-sidebar border border-subtle flex items-center justify-between tabular text-[12.5px]">
-              <span className="text-ink">/api/mcp</span>
-              <span className="text-ink-muted">HTTP &amp; stdio</span>
-            </div>
-
-            <div className="flex items-center justify-between tabular text-[12px] text-ink-secondary pt-1">
-              <span>{tools.length} tools</span>
-              <span>{resources.length} resources</span>
-              <span>{prompts.length} prompts</span>
-            </div>
-          </section>
-
-          {/* External Connected Servers */}
-          <section className="surface-card p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[14px] font-medium text-ink">External servers</span>
-              <span className="tabular text-[12px] text-ink-muted">{externals.length}</span>
-            </div>
-
-            {externals.length === 0 ? (
-              <p className="text-[13px] text-ink-muted py-2">
-                No external servers added yet
-              </p>
-            ) : (
-              <div className="space-y-2.5">
-                {externals.map((conn) => (
-                  <div key={conn.id} className="p-3 rounded-[10px] bg-canvas border border-subtle space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[13px] font-medium text-ink truncate">{conn.name}</span>
-                      <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-secondary">
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            conn.status === "connected" ? "bg-status-ok" : "bg-status-err"
-                          }`}
-                        />
-                        {conn.status}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-[12px] text-ink-muted">
-                      <span className="tabular">{conn.tools?.length ?? 0} tools</span>
+              {(conn.tools?.length ?? 0) === 0 ? (
+                <div className="px-5 py-4 text-[13px] text-ink-muted">
+                  No tools exposed by this server yet.
+                </div>
+              ) : (
+                <div className="divide-y divide-subtle">
+                  {conn.tools.map((t) => (
+                    <div
+                      key={t.name}
+                      className="px-5 py-3 flex items-center justify-between gap-4 hover:bg-raised/35 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="tabular text-[13px] font-medium text-ink">{t.name}</div>
+                        {t.description && (
+                          <p className="text-[12.5px] text-ink-secondary truncate mt-0.5">
+                            {t.description}
+                          </p>
+                        )}
+                      </div>
                       <button
                         type="button"
-                        onClick={async () => {
-                          await fetch(`/api/engine/mcp/connections/${conn.id}`, { method: "DELETE" });
-                          await loadCatalog();
-                        }}
-                        className="hover:text-status-err transition-colors"
+                        onClick={() => openRunner(conn.id, conn.name, t)}
+                        className="btn-secondary h-8 px-3 text-[12px] shrink-0"
                       >
-                        Disconnect
+                        Run
                       </button>
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
+                  ))}
+                </div>
+              )}
+            </section>
+          ))}
         </div>
-      </div>
+      )}
 
-      {/* Slide-Over Tool Test Sheet */}
+      {/* Quiet Footer Card: Outgoing Askit MCP Endpoint */}
+      <section className="surface-card px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-0.5">
+          <div className="text-[13.5px] font-medium text-ink">Use Askit as an MCP server</div>
+          <p className="text-[12.5px] text-ink-secondary">
+            Point Claude, Cursor, or another MCP client to this endpoint to search your shared files.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <code className="h-8 px-3 rounded-[8px] bg-sidebar border border-subtle inline-flex items-center tabular text-[12px] text-ink">
+            /api/mcp
+          </code>
+          <button
+            type="button"
+            onClick={() => {
+              const full = typeof window !== "undefined" ? `${window.location.origin}/api/mcp` : "/api/mcp";
+              void navigator.clipboard.writeText(full);
+              setCopiedEndpoint(true);
+              setTimeout(() => setCopiedEndpoint(false), 1800);
+            }}
+            className="btn-secondary h-8 px-3 text-[12px]"
+          >
+            {copiedEndpoint ? "Copied" : "Copy URL"}
+          </button>
+        </div>
+      </section>
+
+      {/* Slide-Over Tool Runner */}
       {activeTool && (
         <div className="fixed inset-0 z-50 flex justify-end">
           <div className="fixed inset-0 bg-black/50" onClick={() => setActiveTool(null)} />
           <aside className="relative z-10 w-full max-w-md bg-sidebar border-l border-subtle h-full flex flex-col shadow-2xl enter-rise">
-            <div className="h-14 px-5 border-b border-subtle flex items-center justify-between">
-              <span className="tabular text-[13px] font-medium text-ink">{activeTool.tool.name}</span>
+            <div className="h-14 px-5 border-b border-subtle flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="tabular text-[13px] font-medium text-ink truncate">{activeTool.tool.name}</div>
+                <div className="text-[11.5px] text-ink-muted truncate">{activeTool.connName}</div>
+              </div>
               <button
                 type="button"
                 onClick={() => setActiveTool(null)}
@@ -354,7 +407,9 @@ export default function MCPPage() {
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              <p className="text-[13px] text-ink-secondary">{activeTool.tool.description}</p>
+              {activeTool.tool.description && (
+                <p className="text-[13px] text-ink-secondary">{activeTool.tool.description}</p>
+              )}
               <div>
                 <label className="block text-[12px] text-ink-muted mb-1.5">Input JSON</label>
                 <textarea
