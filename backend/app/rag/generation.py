@@ -6,7 +6,12 @@ import time
 import uuid
 from typing import Any, AsyncGenerator
 
-import httpx
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import Runnable
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_groq import ChatGroq
+from langchain_openai import ChatOpenAI
 
 from app.cache import cache
 from app.config import get_settings
@@ -84,98 +89,87 @@ def _extractive_fallback_synthesis(query: str, citations: list[dict[str, Any]]) 
     return "\n".join(lines)
 
 
-async def _stream_llm_tokens(system_prompt: str, user_prompt: str) -> AsyncGenerator[str, None]:
+def _extract_lc_text(chunk_content: Any) -> str:
+    """Normalize LangChain chunk content (str or multimodal block list) to plain text."""
+    if isinstance(chunk_content, str):
+        return chunk_content
+    if isinstance(chunk_content, list):
+        parts: list[str] = []
+        for item in chunk_content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict) and item.get("text"):
+                parts.append(str(item["text"]))
+        return "".join(parts)
+    return ""
+
+
+def get_configured_chat_models(temperature: float = 0.15, max_tokens: int = 1400) -> list[BaseChatModel]:
+    """Return initialized LangChain chat models ordered by primary -> fallback preference."""
     settings = get_settings()
+    models: list[BaseChatModel] = []
 
-    # 1. Groq OpenAI-compatible streaming (openai/gpt-oss-120b)
     if settings.groq_api_key:
-        try:
-            async with httpx.AsyncClient(timeout=35.0) as client:
-                async with client.stream(
-                    "POST",
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {settings.groq_api_key}"},
-                    json={
-                        "model": settings.groq_model,
-                        "messages": [
-                            {"role": "system", "content": system_prompt},
-                            {"role": "user", "content": user_prompt},
-                        ],
-                        "temperature": 0.15,
-                        "max_tokens": 1400,
-                        "stream": True,
-                    },
-                ) as resp:
-                    if resp.status_code == 200:
-                        emitted = False
-                        async for line in resp.aiter_lines():
-                            if not line.startswith("data: "):
-                                continue
-                            payload = line[6:].strip()
-                            if payload == "[DONE]":
-                                break
-                            try:
-                                chunk = json.loads(payload)
-                                delta = chunk["choices"][0].get("delta", {}).get("content")
-                                if delta:
-                                    emitted = True
-                                    yield delta
-                            except Exception:
-                                continue
-                        if emitted:
-                            return
-        except Exception:
-            pass
-
-    # 2. Google Gemini 2.0 Flash fallback
-    if settings.google_generative_ai_api_key:
-        try:
-            url = (
-                f"https://generativelanguage.googleapis.com/v1beta/models/"
-                f"{settings.google_chat_model}:generateContent?key={settings.google_generative_ai_api_key}"
+        models.append(
+            ChatGroq(
+                model=settings.groq_model,
+                api_key=settings.groq_api_key,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                timeout=35.0,
             )
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                resp = await client.post(
-                    url,
-                    json={
-                        "systemInstruction": {"parts": [{"text": system_prompt}]},
-                        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-                        "generationConfig": {"temperature": 0.15, "maxOutputTokens": 1400},
-                    },
-                )
-                if resp.status_code == 200:
-                    parts = resp.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                    txt = "".join(p.get("text", "") for p in parts)
-                    if txt:
-                        yield txt
-                        return
-        except Exception:
-            pass
-
-    # 3. OpenAI gpt-4o-mini fallback
+        )
+    if settings.google_generative_ai_api_key:
+        models.append(
+            ChatGoogleGenerativeAI(
+                model=settings.google_chat_model,
+                api_key=settings.google_generative_ai_api_key,
+                temperature=temperature,
+                max_output_tokens=max_tokens,
+                request_timeout=30.0,
+            )
+        )
     if settings.openai_api_key:
-        try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                resp = await client.post(
-                    "https://api.openai.com/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {settings.openai_api_key}"},
-                    json={
-                        "model": settings.openai_chat_model,
-                        "messages": [
-                            {"role": "system", "content": system_prompt},
-                            {"role": "user", "content": user_prompt},
-                        ],
-                        "temperature": 0.15,
-                        "max_tokens": 1400,
-                    },
-                )
-                if resp.status_code == 200:
-                    txt = resp.json()["choices"][0]["message"]["content"]
-                    if txt:
-                        yield txt
-                        return
-        except Exception:
-            pass
+        models.append(
+            ChatOpenAI(
+                model=settings.openai_chat_model,
+                api_key=settings.openai_api_key,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                timeout=30.0,
+            )
+        )
+    return models
+
+
+def build_langchain_chat_model(temperature: float = 0.15, max_tokens: int = 1400) -> Runnable[Any, Any] | None:
+    """Build a LangChain Runnable with automatic provider fallbacks (Groq -> Gemini -> OpenAI)."""
+    models = get_configured_chat_models(temperature=temperature, max_tokens=max_tokens)
+    if not models:
+        return None
+    if len(models) == 1:
+        return models[0]
+    return models[0].with_fallbacks(models[1:])
+
+
+async def _stream_llm_tokens(system_prompt: str, user_prompt: str) -> AsyncGenerator[str, None]:
+    model = build_langchain_chat_model(temperature=0.15, max_tokens=1400)
+    if model is None:
+        return
+
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", "{system_prompt}"),
+        ("human", "{user_prompt}"),
+    ])
+    chain = prompt | model
+
+    try:
+        async for chunk in chain.astream({"system_prompt": system_prompt, "user_prompt": user_prompt}):
+            delta = _extract_lc_text(getattr(chunk, "content", chunk))
+            if delta:
+                yield delta
+    except Exception:
+        return
 
 
 async def prepare_rag_context(tenant_id: str, req: RAGQueryRequest) -> dict[str, Any]:

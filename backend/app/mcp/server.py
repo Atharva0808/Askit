@@ -5,7 +5,7 @@ import json
 import time
 from typing import Any
 
-from mcp.server import MCPServer
+from mcp.server.fastmcp import FastMCP
 from sqlalchemy import func, select
 
 from app.config import get_settings
@@ -20,13 +20,15 @@ from app.security.guards import authorize_and_validate_mcp_call
 current_mcp_tenant: contextvars.ContextVar[str] = contextvars.ContextVar("current_mcp_tenant", default="default")
 current_mcp_allowed_tools: contextvars.ContextVar[list[str]] = contextvars.ContextVar("current_mcp_allowed_tools", default=[])
 
-mcp_server = MCPServer(
+mcp_server = FastMCP(
     name="Askit RAG MCP Server",
     instructions=(
         "Production Model Context Protocol server exposing Askit's private document corpus "
         "through semantic, BM25, and hybrid retrieval tools, contextual document resources, "
         "and grounded citation prompt templates."
     ),
+    streamable_http_path="/",
+    stateless_http=True,
 )
 
 BUILTIN_TOOL_SCHEMAS: list[dict[str, Any]] = [

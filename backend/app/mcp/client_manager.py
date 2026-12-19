@@ -31,7 +31,7 @@ async def inspect_external_mcp_server(url: str, auth_token: str = "", timeout_se
     async def _probe():
         async with (
             create_mcp_http_client(headers=headers) as http_client,
-            streamable_http_client(url, http_client=http_client) as (read_stream, write_stream),
+            streamable_http_client(url, http_client=http_client) as (read_stream, write_stream, *_),
         ):
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
@@ -189,7 +189,7 @@ async def execute_mcp_client_tool(
     async def _call():
         async with (
             create_mcp_http_client(headers=headers) as http_client,
-            streamable_http_client(url, http_client=http_client) as (read_stream, write_stream),
+            streamable_http_client(url, http_client=http_client) as (read_stream, write_stream, *_),
         ):
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
@@ -244,7 +244,7 @@ async def read_mcp_client_resource(tenant_id: str, connection_id: str, uri: str)
     async def _read():
         async with (
             create_mcp_http_client(headers=headers) as http_client,
-            streamable_http_client(url, http_client=http_client) as (read_stream, write_stream),
+            streamable_http_client(url, http_client=http_client) as (read_stream, write_stream, *_),
         ):
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
@@ -275,7 +275,7 @@ async def get_mcp_client_prompt(tenant_id: str, connection_id: str, prompt_name:
     async def _get_pr():
         async with (
             create_mcp_http_client(headers=headers) as http_client,
-            streamable_http_client(url, http_client=http_client) as (read_stream, write_stream),
+            streamable_http_client(url, http_client=http_client) as (read_stream, write_stream, *_),
         ):
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
@@ -287,7 +287,11 @@ async def get_mcp_client_prompt(tenant_id: str, connection_id: str, prompt_name:
 
 
 async def maybe_invoke_external_mcp_for_query(tenant_id: str, query: str) -> tuple[list[dict[str, Any]], float]:
-    """Checks connected external MCP servers and invokes matching zero-required-arg or query-arg tools when relevant."""
+    """
+    LangChain + LangGraph MCP Tool-Calling Agent:
+    Loads authorized tools from connected external MCP servers via MultiServerMCPClient
+    and runs a bounded ReAct agent so the LLM decides which external tools to invoke.
+    """
     with db_session() as session:
         conns = list(
             session.scalars(
@@ -301,40 +305,104 @@ async def maybe_invoke_external_mcp_for_query(tenant_id: str, query: str) -> tup
     if not conns:
         return [], 0.0
 
+    from langchain_core.messages import AIMessage, ToolMessage
+    from langchain_mcp_adapters.client import MultiServerMCPClient
+    from langgraph.prebuilt import create_react_agent
+
+    from app.rag.generation import get_configured_chat_models
+
+    models = get_configured_chat_models(temperature=0.0, max_tokens=600)
+    if not models:
+        return [], 0.0
+
     t0 = time.perf_counter()
-    q_words = set(query.lower().split())
+    server_configs: dict[str, Any] = {}
+    server_policies: dict[str, tuple[str, list[str]]] = {}
+
+    for conn in conns[:4]:
+        # Unique prefix key so tool_name_prefix=True isolates servers cleanly
+        srv_key = f"srv_{conn.id.replace('-', '')[:8]}"
+        cfg: dict[str, Any] = {"transport": "streamable_http", "url": conn.url}
+        if conn.auth_token:
+            cfg["headers"] = {"Authorization": f"Bearer {conn.auth_token}"}
+        server_configs[srv_key] = cfg
+        server_policies[srv_key] = (conn.name, list(conn.allowed_tools or []))
+
+    try:
+        mcp_client = MultiServerMCPClient(server_configs, tool_name_prefix=True)
+        raw_tools = await asyncio.wait_for(mcp_client.get_tools(), timeout=5.0)
+    except Exception:
+        return [], round((time.perf_counter() - t0) * 1000.0, 2)
+
+    # Enforce least-privilege allowed_tools policy before binding tools to the LangGraph agent
+    authorized_tools = []
+    tool_origin: dict[str, tuple[str, str]] = {}
+    for tool in raw_tools:
+        for srv_key, (srv_name, allowlist) in server_policies.items():
+            prefix = f"{srv_key}_"
+            if tool.name.startswith(prefix):
+                orig_name = tool.name[len(prefix):]
+                if allowlist and "*" not in allowlist and orig_name not in allowlist:
+                    break
+                authorized_tools.append(tool)
+                tool_origin[tool.name] = (srv_name, orig_name)
+                break
+
+    if not authorized_tools:
+        return [], round((time.perf_counter() - t0) * 1000.0, 2)
+
+    agent_prompt = (
+        "You have access to external MCP tools for the user's connected services. "
+        "Call relevant tool(s) ONLY if the user's question requires live or external data beyond static documents. "
+        "Do not fabricate tool arguments; if no external tool fits, reply briefly without calling any tool."
+    )
+
     calls: list[dict[str, Any]] = []
+    for llm in models:
+        try:
+            agent = create_react_agent(llm, authorized_tools, prompt=agent_prompt)
+            result = await asyncio.wait_for(
+                agent.ainvoke({"messages": [("human", query)]}, config={"recursion_limit": 6}),
+                timeout=8.0,
+            )
+            messages = result.get("messages", [])
+            arg_lookup: dict[str, tuple[str, dict[str, Any]]] = {}
+            for msg in messages:
+                if isinstance(msg, AIMessage) and getattr(msg, "tool_calls", None):
+                    for tc in msg.tool_calls:
+                        arg_lookup[str(tc.get("id", ""))] = (
+                            str(tc.get("name", "")),
+                            dict(tc.get("args") or {}),
+                        )
+                elif isinstance(msg, ToolMessage):
+                    tc_id = str(getattr(msg, "tool_call_id", ""))
+                    full_name, used_args = arg_lookup.get(tc_id, (str(getattr(msg, "name", "")), {}))
+                    srv_name, orig_tool = tool_origin.get(full_name, ("external_mcp", full_name))
+                    calls.append(
+                        {
+                            "server": srv_name,
+                            "tool": orig_tool,
+                            "arguments": used_args,
+                            "output": getattr(msg, "content", ""),
+                        }
+                    )
+            break
+        except Exception:
+            calls.clear()
+            continue
 
-    for conn in conns[:3]:
-        for t in (conn.discovered_tools or []):
-            t_name = str(t.get("name", ""))
-            if conn.allowed_tools and "*" not in conn.allowed_tools and t_name not in conn.allowed_tools:
-                continue
-            name_tokens = set(t_name.lower().replace("-", "_").split("_"))
-            if not (q_words & name_tokens):
-                continue
-            props = (t.get("inputSchema") or {}).get("properties", {})
-            required = (t.get("inputSchema") or {}).get("required", [])
-            args: dict[str, Any] = {}
-            if "query" in props:
-                args["query"] = query
-            elif len(required) == 0:
-                args = {}
-            else:
-                continue
-            try:
-                res = await execute_mcp_client_tool(
-                    tenant_id=tenant_id,
-                    connection_id=conn.id,
-                    tool_name=t_name,
-                    arguments=args,
-                    timeout_sec=5.0,
-                )
-                calls.append({"server": conn.name, "tool": t_name, "arguments": args, "output": res.get("output")})
-            except Exception:
-                continue
-
-    return calls, round((time.perf_counter() - t0) * 1000.0, 2)
+    elapsed = round((time.perf_counter() - t0) * 1000.0, 2)
+    if calls:
+        record_telemetry_trace(
+            tenant_id=tenant_id,
+            operation="mcp_tool_call",
+            status="ok",
+            query_text=f"langchain_mcp_agent: {query[:120]}",
+            total_ms=elapsed,
+            mcp_ms=elapsed,
+            metadata={"invoked_tools": [c["tool"] for c in calls]},
+        )
+    return calls, elapsed
 
 
 def get_mcp_hub_catalog(tenant_id: str) -> dict[str, Any]:

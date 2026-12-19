@@ -201,3 +201,33 @@ def test_full_rag_mcp_eval_security_and_telemetry_flow():
         obs_json = obs.json()
         assert obs_json["kpis"]["total_requests"] >= 3
         assert len(obs_json["security_events"]) >= 2
+
+        # 12. Streaming SSE endpoint via LangChain pipeline
+        stream_resp = client.post(
+            "/api/v1/rag/query",
+            headers=headers,
+            json={
+                "query": "What is RRF constant k?",
+                "retrieval_mode": "hybrid",
+                "top_k": 3,
+                "enable_query_rewrite": False,
+                "enable_multi_query": False,
+                "stream": True,
+            },
+        )
+        assert stream_resp.status_code == 200
+        assert "data: " in stream_resp.text
+
+
+def test_langchain_fallback_and_mcp_agent_imports():
+    from langchain_core.runnables import Runnable
+    from app.rag.generation import build_langchain_chat_model, get_configured_chat_models
+    from app.mcp.client_manager import maybe_invoke_external_mcp_for_query
+
+    models = get_configured_chat_models()
+    built = build_langchain_chat_model()
+    if models:
+        assert isinstance(built, Runnable)
+    else:
+        assert built is None
+    assert callable(maybe_invoke_external_mcp_for_query)
